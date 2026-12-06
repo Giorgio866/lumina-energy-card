@@ -81,6 +81,141 @@ Commercial use / resale requires a separate agreement (`COMMERCIAL-LICENSE.md`).
 
 ---
 
+## 🏠 Lumina Card 3D (PRO) — la tua casa olografica in 3D
+
+**Novità:** oltre alla card 2D, Lumina ora può mostrare la **tua casa in 3D**, in stile ologramma: la ruoti con il dito, fai zoom, entri nelle stanze e comandi luci, garage, robot e lavanderia direttamente dal modello.
+La funzione è inclusa nella stessa card (`custom:lumina-energy-card`) e si attiva con **`lumina_3d: true`** + licenza **PRO**. Senza PRO la card resta quella 2D di sempre, con i tuoi sensori e la tua password invariati.
+
+![Lumina Card 3D: demo](Images/3d/lumina-3d-demo.gif)
+
+▶️ **[Guarda il video completo (MP4)](https://raw.githubusercontent.com/Giorgio866/lumina-energy-card/main/Images/3d/lumina-3d-demo.mp4)** — garage che si apre, robot piscina e robot tagliaerba in movimento, allarme fumo, lavanderia.
+
+<p align="center">
+  <img src="Images/3d/01-casa.png" width="48%" alt="Casa 3D: vista generale">
+  <img src="Images/3d/02-garage-aperto.png" width="48%" alt="Garage aperto">
+</p>
+<p align="center">
+  <img src="Images/3d/03-robot-piscina.png" width="48%" alt="Robot piscina in movimento">
+  <img src="Images/3d/04-robot-tagliaerba.png" width="48%" alt="Robot tagliaerba sul prato">
+</p>
+<p align="center">
+  <img src="Images/3d/05-lavanderia.png" width="48%" alt="Lavanderia: lavatrice, asciugatrice, lavastoviglie">
+  <img src="Images/3d/06-allarme-fumo.png" width="48%" alt="Allarme fumo in cucina">
+</p>
+
+*Immagini e video sono ripresi dalla pagina di prova con dati simulati.*
+
+### Cosa mostra e cosa puoi fare
+
+| Funzione | Come funziona |
+|---|---|
+| **Casa 3D olografica** | Due piani con soggiorno, cucina, bagno, 4 camere, secondo bagno, garage e lavanderia. Trascini per ruotare, rotella o due dita per lo zoom, tocca la casa o un pulsante per entrare in una stanza. Pulsante **HOME** per tornare alla vista generale. |
+| **Flussi di energia in tempo reale** | Fotovoltaico (con stringhe PV1/PV2), batteria (fino a 4, con percentuale e potenza), rete, contatore, inverter, consumo casa, auto elettrica con colonnina, pompa di calore. Colori e direzione dei flussi seguono i tuoi sensori. |
+| **Inverter e contatore in 3D** | Modelli 3D con la potenza scritta sopra. |
+| **Stanze** | Per ogni stanza: luce (tocca l'icona per accendere/spegnere), temperatura, consumo. La stanza con la luce accesa si illumina. |
+| **Garage** | Tocca l'icona e la porta si apre o si chiude con animazione, stato scritto sulla porta (chiuso, in movimento, aperto). |
+| **Piscina** | Temperatura, potenza pompa, pH e interruttore. |
+| **Robot piscina** | Si muove in vasca quando sta pulendo. Tocca il pulsante per aprire una **mini scheda olografica** con batteria, stato e sensori scelti, più i comandi **Avvio / Pausa / Stop / Torna alla base**. La scheda è nascosta finché non la apri. |
+| **Robot tagliaerba** | Esce dalla base e taglia il prato mentre è in funzione, lasciando la scia. Stessa mini scheda olografica con comandi Avvio / Pausa / Stop / Base. |
+| **Lavanderia** | Lavatrice, asciugatrice e **lavastoviglie**: stato acceso/spento e consumo in watt sopra ogni elettrodomestico, tocca per accenderli o aprire i dettagli. |
+| **Sensori di fumo** | Ogni stanza con un sensore fumo ha il suo **piccolo rilevatore 3D** al centro del soffitto (LED verde in condizioni normali). In allarme il rilevatore diventa rosso, il LED lampeggia veloce e la stanza si colora di rosso con la scritta FUMO. |
+| **Telecamere** | Tocca l'icona di una telecamera per vedere l'immagine a tutto schermo, in stile olografico. |
+| **Qualità e consumi** | Qualità grafica **bassa / media / alta** (`lumina_3d_quality`) per tablet e telefoni più lenti. Quando l'editor è aperto il 3D rallenta da solo per non pesare. |
+| **2D / 3D** | Pulsante in alto a destra per passare dalla vista 2D a quella 3D (il dispositivo ricorda la scelta). |
+| **9 lingue** | Tutte le scritte del 3D seguono la lingua della card: italiano, inglese, tedesco, francese, olandese, russo, portoghese, spagnolo, polacco. |
+
+### Come si attiva
+
+1. Aggiorna Lumina da HACS (i file 3D arrivano insieme alla card: `lumina-3d.html`, la cartella `modelli/` e `three/`, **non serve internet** per la libreria 3D).
+2. Svuota la cache del browser / dell'app Home Assistant dopo l'aggiornamento.
+3. Nella card apri l'editor: sotto **Lumina PRO** trovi la sezione **Lumina 3D PRO** → **Attiva la casa 3D** e scegli le tue entità. Oppure da YAML:
+
+```yaml
+type: custom:lumina-energy-card
+lumina_3d: true
+lumina_3d_garage: cover.garage
+lumina_3d_light_soggiorno: light.soggiorno
+lumina_3d_temp_soggiorno: sensor.temp_soggiorno
+lumina_3d_power_soggiorno: sensor.cons_soggiorno
+lumina_3d_pool_temp: sensor.piscina_temp
+lumina_3d_pool_power: sensor.piscina_pompa
+lumina_3d_poolbot: vacuum.robot_piscina              # avvio
+lumina_3d_poolbot_pause: button.robot_piscina_pausa
+lumina_3d_poolbot_stop: button.robot_piscina_stop
+lumina_3d_poolbot_home: button.robot_piscina_base
+lumina_3d_poolbot_battery: sensor.robot_piscina_batteria
+lumina_3d_mower: lawn_mower.tagliaerba               # avvio
+lumina_3d_mower_battery: sensor.tagliaerba_batteria
+lumina_3d_washer: switch.lavatrice
+lumina_3d_dryer: switch.asciugatrice
+lumina_3d_dishwasher: switch.lavastoviglie
+lumina_3d_dishwasher_power: sensor.lavastoviglie_potenza
+lumina_3d_smoke_cucina: binary_sensor.fumo_cucina
+```
+
+Stanze disponibili: `soggiorno`, `cucina`, `bagno`, `camera1`–`camera4`, `bagno2`, `garage`, `lavanderia`. Ogni stanza accetta `lumina_3d_light_<stanza>`, `lumina_3d_temp_<stanza>`, `lumina_3d_power_<stanza>`, `lumina_3d_smoke_<stanza>`.
+I sensori di energia (fotovoltaico, batteria, rete, consumo casa, auto, pompa di calore) sono **gli stessi della card 2D**: non vanno inseriti due volte.
+
+### Da sapere
+
+- Serve la licenza **PRO** (la stessa password della card 2D). Senza PRO resta la card 2D.
+- La prima apertura scarica circa 5 MB di modelli 3D; poi restano nella cache del browser.
+- Il 3D usa WebGL: funziona sui browser e sulle app Home Assistant moderne. Su dispositivi lenti scegli la qualità **bassa**.
+- I comandi dei robot usano i servizi standard (`vacuum`, `lawn_mower`, `button`, `switch`, `script`, `scene`); per altri tipi di entità si apre la finestra dettagli di Home Assistant.
+- La libreria grafica [three.js](https://threejs.org) (licenza MIT) è inclusa nella cartella `three/`.
+
+---
+
+## 🏠 Lumina Card 3D (PRO) — your holographic 3D house
+
+**New:** besides the 2D card, Lumina can now show **your home in 3D**, hologram style: rotate it with your finger, zoom, step into rooms and control lights, garage, robots and laundry straight from the model.
+It is part of the same card (`custom:lumina-energy-card`) and is enabled with **`lumina_3d: true`** + a **PRO** license. Without PRO the card stays the usual 2D one, with your sensors and password unchanged.
+
+![Lumina Card 3D: demo](Images/3d/lumina-3d-demo.gif)
+
+▶️ **[Watch the full video (MP4)](https://raw.githubusercontent.com/Giorgio866/lumina-energy-card/main/Images/3d/lumina-3d-demo.mp4)** — garage door opening, pool robot and lawn mower moving, smoke alarm, laundry room.
+
+*Pictures and video come from the test page with simulated data.*
+
+### What it shows and what you can do
+
+| Feature | How it works |
+|---|---|
+| **Holographic 3D house** | Two floors with living room, kitchen, bathroom, 4 bedrooms, second bathroom, garage and laundry room. Drag to rotate, wheel or two fingers to zoom, tap the house or a button to enter a room. **HOME** button returns to the overview. |
+| **Live energy flows** | Solar (PV1/PV2 strings), battery (up to 4, with percentage and power), grid, meter, inverter, house load, EV with wallbox, heat pump. Flow colour and direction follow your sensors. |
+| **Inverter and meter in 3D** | 3D models with the power value written above them. |
+| **Rooms** | Per room: light (tap the icon to toggle), temperature, consumption. A room with its light on glows. |
+| **Garage** | Tap the icon and the door opens or closes with animation; the state (closed, moving, open) is written on the door. |
+| **Pool** | Temperature, pump power, pH and switch. |
+| **Pool robot** | Moves in the pool while cleaning. Tap its button to open a **holographic mini card** with battery, state and your chosen sensors, plus **Start / Pause / Stop / Return to base** commands. The card stays hidden until you open it. |
+| **Lawn mower** | Leaves its dock and mows the lawn while running, leaving a trail. Same holographic mini card with Start / Pause / Stop / Base. |
+| **Laundry room** | Washing machine, dryer and **dishwasher**: on/off state and power in watts above each appliance; tap to switch or open details. |
+| **Smoke sensors** | Every room with a smoke sensor gets its own **small 3D detector** at the ceiling centre (green LED when normal). On alarm the detector turns red, the LED flashes fast and the room turns red with a SMOKE label. |
+| **Cameras** | Tap a camera icon to see the image full screen, hologram style. |
+| **Quality and power use** | **Low / medium / high** graphics quality (`lumina_3d_quality`) for slower tablets and phones. While the editor is open the 3D slows down by itself. |
+| **2D / 3D** | Top-right button switches between 2D and 3D (the device remembers your choice). |
+| **9 languages** | All 3D texts follow the card language: Italian, English, German, French, Dutch, Russian, Portuguese, Spanish, Polish. |
+
+### How to enable it
+
+1. Update Lumina from HACS (the 3D files come with the card: `lumina-3d.html`, the `modelli/` and `three/` folders — **no internet needed** for the 3D library).
+2. Clear the browser / Home Assistant app cache after updating.
+3. Open the card editor: under **Lumina PRO** you will find **Lumina 3D PRO** → **Enable the 3D house** and pick your entities. Or in YAML, see the example above (same option names).
+
+Available rooms: `soggiorno` (living room), `cucina` (kitchen), `bagno` (bathroom), `camera1`–`camera4` (bedrooms), `bagno2`, `garage`, `lavanderia` (laundry). Each room accepts `lumina_3d_light_<room>`, `lumina_3d_temp_<room>`, `lumina_3d_power_<room>`, `lumina_3d_smoke_<room>`.
+Energy sensors (PV, battery, grid, house load, EV, heat pump) are **the same as the 2D card**: you don't enter them twice.
+
+### Good to know
+
+- A **PRO** license is required (same password as the 2D card). Without PRO you keep the 2D card.
+- The first open downloads about 5 MB of 3D models; they are then cached by the browser.
+- The 3D uses WebGL: it works on modern browsers and Home Assistant apps. On slow devices choose **low** quality.
+- Robot commands use standard services (`vacuum`, `lawn_mower`, `button`, `switch`, `script`, `scene`); for other entity types Home Assistant's details dialog opens.
+- The graphics library [three.js](https://threejs.org) (MIT license) is bundled in the `three/` folder.
+
+---
+
+
 ## English
 
 ### Overview

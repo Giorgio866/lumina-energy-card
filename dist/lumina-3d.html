@@ -1,0 +1,2237 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Lumina 3D v14 - prototipo</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#06101f;font-family:Segoe UI,Arial,sans-serif;color:#bfeaff}
+  canvas{display:block;touch-action:none}
+  .tag{padding:4px 10px;border:1px solid #5ad6ff66;border-radius:8px;background:#04132ad9;font-size:11px;white-space:nowrap;text-align:center;pointer-events:none;box-shadow:0 0 12px #1fa8ff40}
+  .tag b{display:block;color:#fff;font-size:13px}
+  #bar{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:7px;justify-content:center;padding:10px}
+  button{background:#04223ad9;color:#4ff0ff;border:1.5px solid #29d9f0;border-radius:22px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer}
+  button.on{background:#29d9f0;color:#02121f}
+  #info{position:fixed;top:12px;left:12px;max-width:250px;padding:10px 14px;border:1px solid #5ad6ff44;border-radius:12px;background:#04132ad9;font-size:12px;line-height:1.5}
+  #info h1{margin:0 0 3px;font-size:15px;color:#fff}
+  #note{position:fixed;top:12px;right:12px;font-size:11px;opacity:.6}
+  #err{display:none;position:fixed;inset:30% 10% auto;text-align:center;font-size:16px}
+  #bar:not(.open) button:not(.home){display:none}
+  html.embed #note{display:none}
+  html.embed #info{top:6px;left:6px;max-width:46%;padding:5px 9px;font-size:10.5px;line-height:1.35;background:#04132a99}
+  html.embed #info h1{font-size:12.5px}
+  html.embed #bar{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;padding:6px 6px 8px;gap:5px;scrollbar-width:none}
+  html.embed #bar button{flex:0 0 auto;padding:5px 10px;font-size:11px}
+  @media (max-width:700px){
+    #bar{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;padding:8px 8px 14px}
+    #bar button{flex:0 0 auto}
+    #info{top:6px;left:6px;max-width:62%;padding:6px 10px;font-size:11px;line-height:1.35}
+    #info h1{font-size:13px}
+    #note{display:none}
+  }
+</style>
+<script type="importmap">
+{"imports":{"three":"./three/three.module.js","three/addons/":"./three/addons/"}}
+</script>
+</head>
+<body>
+<div id="info"></div>
+<div id="note">Prototipo v14 - dati di esempio</div>
+<div id="err">Non riesco a caricare il 3D. Serve Internet e un browser moderno (Edge o Chrome).</div>
+<div id="bar"></div>
+<script>if(/[?&]embed=1/.test(location.search))document.documentElement.classList.add('embed');setTimeout(()=>{if(!window.luminaReady)document.getElementById('err').style.display='block'},9000)</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const IMG = { man: 'modelli/uomo.webp', woman: 'modelli/donna.webp' };
+/* Traduzioni della parte 3D. Chiave = testo italiano ({n} al posto dei numeri).
+   Ordine: en, de, fr, nl, ru, pt, es, pl */
+const L3D_ORDER = ["en", "de", "fr", "nl", "ru", "pt", "es", "pl"];
+const L3D = {
+  "Soggiorno": ["Living room", "Wohnzimmer", "Salon", "Woonkamer", "Гостиная", "Sala", "Salón", "Salon"],
+  "Cucina": ["Kitchen", "Küche", "Cuisine", "Keuken", "Кухня", "Cozinha", "Cocina", "Kuchnia"],
+  "Bagno terra": ["Bathroom down", "Bad unten", "SdB bas", "Badkamer onder", "Ванная внизу", "WC térreo", "Baño abajo", "Łazienka dół"],
+  "Bagno sopra": ["Bathroom up", "Bad oben", "SdB haut", "Badkamer boven", "Ванная наверху", "WC superior", "Baño arriba", "Łazienka góra"],
+  "Camera {n}": ["Bedroom {n}", "Zimmer {n}", "Chambre {n}", "Slaapkamer {n}", "Спальня {n}", "Quarto {n}", "Dormitorio {n}", "Sypialnia {n}"],
+  "Bagno piano terra": ["Ground floor bathroom", "Bad Erdgeschoss", "Salle de bain rez-de-chaussée", "Badkamer begane grond", "Ванная первого этажа", "Casa de banho térrea", "Baño planta baja", "Łazienka na parterze"],
+  "Bagno primo piano": ["First floor bathroom", "Bad Obergeschoss", "Salle de bain à l'étage", "Badkamer verdieping", "Ванная второго этажа", "Casa de banho 1.º andar", "Baño primera planta", "Łazienka na piętrze"],
+  "Garage": ["Garage", "Garage", "Garage", "Garage", "Гараж", "Garagem", "Garaje", "Garaż"],
+  "Zona giorno.": ["Living area.", "Wohnbereich.", "Espace de vie.", "Leefruimte.", "Жилая зона.", "Zona de estar.", "Zona de día.", "Strefa dzienna."],
+  "Cucina e tavolo.": ["Kitchen and table.", "Küche und Tisch.", "Cuisine et table.", "Keuken en tafel.", "Кухня и стол.", "Cozinha e mesa.", "Cocina y mesa.", "Kuchnia i stół."],
+  "Bagno del piano terra.": ["Ground floor bathroom.", "Bad im Erdgeschoss.", "Salle de bain du rez-de-chaussée.", "Badkamer op de begane grond.", "Ванная на первом этаже.", "Casa de banho térrea.", "Baño de la planta baja.", "Łazienka na parterze."],
+  "Bagno del primo piano.": ["First floor bathroom.", "Bad im Obergeschoss.", "Salle de bain à l'étage.", "Badkamer op de verdieping.", "Ванная на втором этаже.", "Casa de banho do 1.º andar.", "Baño de la primera planta.", "Łazienka na piętrze."],
+  "Camera da letto.": ["Bedroom.", "Schlafzimmer.", "Chambre à coucher.", "Slaapkamer.", "Спальня.", "Quarto.", "Dormitorio.", "Sypialnia."],
+  "HOME": ["HOME", "HOME", "ACCUEIL", "HOME", "ДОМ", "INÍCIO", "INICIO", "START"],
+  "TETTO": ["ROOF", "DACH", "TOIT", "DAK", "КРЫША", "TELHADO", "TEJADO", "DACH"],
+  "TEXT": ["TEXT", "TEXT", "TEXTE", "TEKST", "ТЕКСТ", "TEXTO", "TEXTO", "TEKST"],
+  "EFFETTI": ["EFFECTS", "EFFEKTE", "EFFETS", "EFFECTEN", "ЭФФЕКТЫ", "EFEITOS", "EFECTOS", "EFEKTY"],
+  "AUTO": ["CAR", "AUTO", "VOITURE", "AUTO", "АВТО", "CARRO", "COCHE", "AUTO"],
+  "PULSANTI": ["BUTTONS", "TASTEN", "BOUTONS", "KNOPPEN", "КНОПКИ", "BOTÕES", "BOTONES", "PRZYCISKI"],
+  "ROBOT": ["MOWER", "MÄHER", "ROBOT", "MAAIER", "РОБОТ", "ROBÔ", "ROBOT", "ROBOT"],
+  "BATTERIE": ["BATTERIES", "BATTERIEN", "BATTERIES", "BATTERIJEN", "БАТАРЕИ", "BATERIAS", "BATERÍAS", "BATERIE"],
+  "GARAGE": ["GARAGE", "GARAGE", "GARAGE", "GARAGE", "ГАРАЖ", "GARAGEM", "GARAJE", "GARAŻ"],
+  "POMPA": ["PUMP", "PUMPE", "POMPE", "POMP", "НАСОС", "BOMBA", "BOMBA", "POMPA"],
+  "CHIUSO": ["CLOSED", "ZU", "FERMÉ", "DICHT", "ЗАКРЫТ", "FECHADA", "CERRADO", "ZAMKNIĘTY"],
+  "APERTO": ["OPEN", "OFFEN", "OUVERT", "OPEN", "ОТКРЫТ", "ABERTA", "ABIERTO", "OTWARTY"],
+  "in movimento": ["moving", "bewegt sich", "en mouvement", "beweegt", "движется", "a mover", "en movimiento", "w ruchu"],
+  "in apertura": ["opening", "öffnet", "ouverture", "opent", "открывается", "a abrir", "abriendo", "otwieranie"],
+  "in chiusura": ["closing", "schließt", "fermeture", "sluit", "закрывается", "a fechar", "cerrando", "zamykanie"],
+  "comando inviato": ["command sent", "Befehl gesendet", "commande envoyée", "opdracht verzonden", "команда отправлена", "comando enviado", "orden enviada", "wysłano"],
+  "luce ON": ["light ON", "Licht AN", "lumière ON", "licht AAN", "свет ВКЛ", "luz ON", "luz ON", "światło WŁ"],
+  "Casa": ["Home", "Haus", "Maison", "Huis", "Дом", "Casa", "Casa", "Dom"],
+  "Trascina per ruotare, rotella o due dita per lo zoom.<br>Tocca la casa o un pulsante per entrare.": ["Drag to rotate, scroll or pinch to zoom.<br>Tap the house or a button to enter.", "Ziehen zum Drehen, Rad oder zwei Finger zum Zoomen.<br>Haus oder Taste antippen.", "Glissez pour tourner, molette ou deux doigts pour zoomer.<br>Touchez la maison ou un bouton.", "Sleep om te draaien, wiel of twee vingers om te zoomen.<br>Tik op het huis of een knop.", "Тяните для вращения, колесо или два пальца для масштаба.<br>Коснитесь дома или кнопки.", "Arraste para rodar, roda ou dois dedos para zoom.<br>Toque na casa ou num botão.", "Arrastra para girar, rueda o dos dedos para zoom.<br>Toca la casa o un botón.", "Przeciągnij, aby obrócić, kółko lub dwa palce — zoom.<br>Dotknij domu lub przycisku."],
+  "Temperatura": ["Temperature", "Temperatur", "Température", "Temperatuur", "Температура", "Temperatura", "Temperatura", "Temperatura"],
+  "Consumo": ["Consumption", "Verbrauch", "Consommation", "Verbruik", "Потребление", "Consumo", "Consumo", "Zużycie"],
+  "In Home Assistant qui si apre il video di questa telecamera.": ["In Home Assistant the camera video opens here.", "In Home Assistant öffnet sich hier das Kameravideo.", "Dans Home Assistant, la vidéo s'ouvre ici.", "In Home Assistant opent hier het camerabeeld.", "В Home Assistant здесь открывается видео.", "No Home Assistant abre-se aqui o vídeo.", "En Home Assistant aquí se abre el vídeo.", "W Home Assistant otwiera się tu obraz."],
+  "Non riesco a caricare il 3D. Serve Internet e un browser moderno (Edge o Chrome).": ["Cannot load 3D. Internet and a modern browser are required.", "3D kann nicht geladen werden. Internet und moderner Browser nötig.", "Impossible de charger la 3D. Internet et navigateur récent requis.", "3D laden lukt niet. Internet en moderne browser nodig.", "Не удаётся загрузить 3D. Нужен интернет и современный браузер.", "Não é possível carregar o 3D. É necessária Internet e um navegador atual.", "No se puede cargar el 3D. Se necesita Internet y un navegador moderno.", "Nie można wczytać 3D. Potrzebny internet i nowoczesna przeglądarka."],
+  "è una funzione PRO. Inserisci la password PRO nell'editor della card.": ["is a PRO feature. Enter the PRO password in the card editor.", "ist eine PRO-Funktion. PRO-Passwort im Karteneditor eingeben.", "est une fonction PRO. Saisissez le mot de passe PRO dans l'éditeur.", "is een PRO-functie. Voer het PRO-wachtwoord in de editor in.", "— функция PRO. Введите пароль PRO в редакторе карты.", "é uma função PRO. Introduza a palavra-passe PRO no editor.", "es una función PRO. Introduce la contraseña PRO en el editor.", "to funkcja PRO. Wpisz hasło PRO w edytorze karty."],
+  "Password PRO richiesta": ["PRO password required", "PRO-Passwort erforderlich", "Mot de passe PRO requis", "PRO-wachtwoord vereist", "Нужен пароль PRO", "Palavra-passe PRO necessária", "Se requiere contraseña PRO", "Wymagane hasło PRO"],
+  "Lumina 3D PRO richiede la licenza PRO. Inserisci la password nella sezione Lumina PRO Password; poi qui compaiono le impostazioni.": ["Lumina 3D PRO requires a PRO license. Enter the password in the Lumina PRO Password section; settings then appear here.", "Lumina 3D PRO benötigt die PRO-Lizenz. Passwort im Bereich Lumina PRO Password eingeben; dann erscheinen hier die Einstellungen.", "Lumina 3D PRO nécessite la licence PRO. Saisissez le mot de passe dans la section Lumina PRO Password ; les réglages apparaîtront ici.", "Lumina 3D PRO vereist een PRO-licentie. Voer het wachtwoord in bij Lumina PRO Password; daarna verschijnen hier de instellingen.", "Для Lumina 3D PRO нужна лицензия PRO. Введите пароль в разделе Lumina PRO Password — настройки появятся здесь.", "O Lumina 3D PRO requer licença PRO. Introduza a palavra-passe na secção Lumina PRO Password.", "Lumina 3D PRO requiere licencia PRO. Introduce la contraseña en la sección Lumina PRO Password.", "Lumina 3D PRO wymaga licencji PRO. Wpisz hasło w sekcji Lumina PRO Password."],
+  "I sensori di energia sono gli stessi della card 2D: se li hai già impostati li trovi compilati.": ["Energy sensors are the same as the 2D card: if already set, they are filled in.", "Die Energiesensoren sind dieselben wie in der 2D-Karte und bereits ausgefüllt.", "Les capteurs d'énergie sont ceux de la carte 2D : déjà réglés, ils sont remplis.", "De energiesensoren zijn dezelfde als in de 2D-kaart en al ingevuld.", "Датчики энергии те же, что в 2D-карте: настроенные уже заполнены.", "Os sensores de energia são os do cartão 2D e já aparecem preenchidos.", "Los sensores de energía son los de la tarjeta 2D y ya aparecen rellenos.", "Czujniki energii są takie same jak w karcie 2D i są już wypełnione."],
+  "Attiva la casa 3D": ["Enable the 3D house", "3D-Haus aktivieren", "Activer la maison 3D", "3D-huis inschakelen", "Включить 3D-дом", "Ativar a casa 3D", "Activar la casa 3D", "Włącz dom 3D"],
+  "Altezza (es. 520px o 70vh, vuoto = come la card)": ["Height (e.g. 520px or 70vh, empty = card height)", "Höhe (z. B. 520px oder 70vh, leer = Kartenhöhe)", "Hauteur (ex. 520px ou 70vh, vide = carte)", "Hoogte (bv. 520px of 70vh, leeg = kaart)", "Высота (520px или 70vh, пусто = как у карты)", "Altura (ex. 520px ou 70vh, vazio = cartão)", "Altura (p. ej. 520px o 70vh, vacío = tarjeta)", "Wysokość (np. 520px lub 70vh, puste = karta)"],
+  "Fotovoltaico": ["Solar PV", "Photovoltaik", "Photovoltaïque", "Zonnepanelen", "Солнечные панели", "Fotovoltaico", "Fotovoltaica", "Fotowoltaika"],
+  "Fotovoltaico, secondo impianto": ["Solar PV, second array", "Photovoltaik, zweite Anlage", "Photovoltaïque, 2e installation", "Zonnepanelen, tweede systeem", "Вторая солнечная установка", "Fotovoltaico, 2.º sistema", "Fotovoltaica, segunda instalación", "Fotowoltaika, druga instalacja"],
+  "Batteria": ["Battery", "Batterie", "Batterie", "Batterij", "Батарея", "Bateria", "Batería", "Bateria"],
+  "Rete, contatore, inverter, casa": ["Grid, meter, inverter, home", "Netz, Zähler, Wechselrichter, Haus", "Réseau, compteur, onduleur, maison", "Net, meter, omvormer, huis", "Сеть, счётчик, инвертор, дом", "Rede, contador, inversor, casa", "Red, contador, inversor, casa", "Sieć, licznik, falownik, dom"],
+  "Auto, colonnina, pompa di calore": ["Car, charger, heat pump", "Auto, Wallbox, Wärmepumpe", "Voiture, borne, pompe à chaleur", "Auto, laadpaal, warmtepomp", "Авто, зарядка, тепловой насос", "Carro, carregador, bomba de calor", "Coche, cargador, bomba de calor", "Auto, ładowarka, pompa ciepła"],
+  "Garage, robot, piscina, telecamere": ["Garage, mower, pool, cameras", "Garage, Mäher, Pool, Kameras", "Garage, robot, piscine, caméras", "Garage, maaier, zwembad, camera's", "Гараж, робот, бассейн, камеры", "Garagem, robô, piscina, câmaras", "Garaje, robot, piscina, cámaras", "Garaż, robot, basen, kamery"],
+  "Solare totale (W)": ["Total solar (W)", "Solar gesamt (W)", "Solaire total (W)", "Zon totaal (W)", "Солнце всего (Вт)", "Solar total (W)", "Solar total (W)", "Solar łącznie (W)"],
+  "Stringa {n}": ["String {n}", "String {n}", "Chaîne {n}", "String {n}", "Стринг {n}", "String {n}", "String {n}", "String {n}"],
+  "Stringa B{n}": ["String B{n}", "String B{n}", "Chaîne B{n}", "String B{n}", "Стринг B{n}", "String B{n}", "String B{n}", "String B{n}"],
+  "Inverti flusso solare": ["Invert solar flow", "Solarfluss umkehren", "Inverser le flux solaire", "Zonnestroom omkeren", "Инвертировать поток солнца", "Inverter fluxo solar", "Invertir flujo solar", "Odwróć przepływ solarny"],
+  "Totale secondo impianto": ["Second array total", "Zweite Anlage gesamt", "Total 2e installation", "Totaal tweede systeem", "Всего, вторая установка", "Total 2.º sistema", "Total segunda instalación", "Suma drugiej instalacji"],
+  "Batteria {n}: carica %": ["Battery {n}: charge %", "Batterie {n}: Ladestand %", "Batterie {n} : charge %", "Batterij {n}: lading %", "Батарея {n}: заряд %", "Bateria {n}: carga %", "Batería {n}: carga %", "Bateria {n}: poziom %"],
+  "Batteria {n}: potenza": ["Battery {n}: power", "Batterie {n}: Leistung", "Batterie {n} : puissance", "Batterij {n}: vermogen", "Батарея {n}: мощность", "Bateria {n}: potência", "Batería {n}: potencia", "Bateria {n}: moc"],
+  "Tipo di sensore": ["Sensor type", "Sensortyp", "Type de capteur", "Sensortype", "Тип датчика", "Tipo de sensor", "Tipo de sensor", "Typ czujnika"],
+  "Un sensore con segno": ["One signed sensor", "Ein Sensor mit Vorzeichen", "Un capteur signé", "Eén sensor met teken", "Один датчик со знаком", "Um sensor com sinal", "Un sensor con signo", "Jeden czujnik ze znakiem"],
+  "Carica e scarica separate": ["Separate charge and discharge", "Laden und Entladen getrennt", "Charge et décharge séparées", "Laden en ontladen apart", "Заряд и разряд раздельно", "Carga e descarga separadas", "Carga y descarga separadas", "Osobno ładowanie i rozładowanie"],
+  "Flusso batteria (con segno)": ["Battery flow (signed)", "Batteriefluss (mit Vorzeichen)", "Flux batterie (signé)", "Batterijstroom (met teken)", "Поток батареи (со знаком)", "Fluxo da bateria (com sinal)", "Flujo de batería (con signo)", "Przepływ baterii (ze znakiem)"],
+  "Potenza di carica": ["Charge power", "Ladeleistung", "Puissance de charge", "Laadvermogen", "Мощность заряда", "Potência de carga", "Potencia de carga", "Moc ładowania"],
+  "Potenza di scarica": ["Discharge power", "Entladeleistung", "Puissance de décharge", "Ontlaadvermogen", "Мощность разряда", "Potência de descarga", "Potencia de descarga", "Moc rozładowania"],
+  "Inverti batteria": ["Invert battery", "Batterie invertieren", "Inverser la batterie", "Batterij omkeren", "Инвертировать батарею", "Inverter bateria", "Invertir batería", "Odwróć baterię"],
+  "Tipo di inverter": ["Inverter type", "Wechselrichtertyp", "Type d'onduleur", "Type omvormer", "Тип инвертора", "Tipo de inversor", "Tipo de inversor", "Typ falownika"],
+  "Connesso in rete (ibrido)": ["Grid-tied (hybrid)", "Netzgekoppelt (Hybrid)", "Connecté au réseau (hybride)", "Netgekoppeld (hybride)", "Сетевой (гибридный)", "Ligado à rede (híbrido)", "Conectado a red (híbrido)", "Sieciowy (hybrydowy)"],
+  "A isola (non immette)": ["Off-grid (no export)", "Inselbetrieb (keine Einspeisung)", "Hors réseau (sans injection)", "Eilandbedrijf (geen teruglevering)", "Автономный (без отдачи)", "Isolado (sem injeção)", "Aislado (sin vertido)", "Wyspowy (bez oddawania)"],
+  "Il contatore alimenta": ["The meter feeds", "Der Zähler versorgt", "Le compteur alimente", "De meter voedt", "Счётчик питает", "O contador alimenta", "El contador alimenta", "Licznik zasila"],
+  "Automatico": ["Automatic", "Automatisch", "Automatique", "Automatisch", "Автоматически", "Automático", "Automático", "Automatycznie"],
+  "L'inverter": ["The inverter", "Den Wechselrichter", "L'onduleur", "De omvormer", "Инвертор", "O inversor", "El inversor", "Falownik"],
+  "Direttamente la casa": ["The home directly", "Das Haus direkt", "La maison directement", "Het huis direct", "Дом напрямую", "A casa diretamente", "La casa directamente", "Dom bezpośrednio"],
+  "Rete (positivo = prelievo)": ["Grid (positive = import)", "Netz (positiv = Bezug)", "Réseau (positif = soutirage)", "Net (positief = afname)", "Сеть (плюс = потребление)", "Rede (positivo = consumo)", "Red (positivo = importación)", "Sieć (dodatnie = pobór)"],
+  "Prelievo (se separato)": ["Import (if separate)", "Bezug (falls getrennt)", "Soutirage (si séparé)", "Afname (indien apart)", "Потребление (если отдельно)", "Importação (se separada)", "Importación (si separada)", "Pobór (jeśli osobno)"],
+  "Immissione (se separata)": ["Export (if separate)", "Einspeisung (falls getrennt)", "Injection (si séparée)", "Teruglevering (indien apart)", "Отдача (если отдельно)", "Injeção (se separada)", "Exportación (si separada)", "Oddawanie (jeśli osobno)"],
+  "Inverti rete": ["Invert grid", "Netz invertieren", "Inverser le réseau", "Net omkeren", "Инвертировать сеть", "Inverter rede", "Invertir red", "Odwróć sieć"],
+  "Contatore (se vuoto: come la rete)": ["Meter (empty = grid)", "Zähler (leer = Netz)", "Compteur (vide = réseau)", "Meter (leeg = net)", "Счётчик (пусто = сеть)", "Contador (vazio = rede)", "Contador (vacío = red)", "Licznik (puste = sieć)"],
+  "Inverter (se vuoto: solare)": ["Inverter (empty = solar)", "Wechselrichter (leer = Solar)", "Onduleur (vide = solaire)", "Omvormer (leeg = zon)", "Инвертор (пусто = солнце)", "Inversor (vazio = solar)", "Inversor (vacío = solar)", "Falownik (puste = solar)"],
+  "Consumo casa": ["Home consumption", "Hausverbrauch", "Consommation maison", "Verbruik huis", "Потребление дома", "Consumo da casa", "Consumo de la casa", "Zużycie domu"],
+  "Consumo casa {n}": ["Home consumption {n}", "Hausverbrauch {n}", "Consommation maison {n}", "Verbruik huis {n}", "Потребление дома {n}", "Consumo da casa {n}", "Consumo de la casa {n}", "Zużycie domu {n}"],
+  "Inverti flusso casa": ["Invert home flow", "Hausfluss umkehren", "Inverser le flux maison", "Huisstroom omkeren", "Инвертировать поток дома", "Inverter fluxo da casa", "Invertir flujo de casa", "Odwróć przepływ domu"],
+  "Auto: potenza": ["Car: power", "Auto: Leistung", "Voiture : puissance", "Auto: vermogen", "Авто: мощность", "Carro: potência", "Coche: potencia", "Auto: moc"],
+  "Auto: carica %": ["Car: charge %", "Auto: Ladestand %", "Voiture : charge %", "Auto: lading %", "Авто: заряд %", "Carro: carga %", "Coche: carga %", "Auto: poziom %"],
+  "Colonnina (se vuota: come auto)": ["Charger (empty = car)", "Wallbox (leer = Auto)", "Borne (vide = voiture)", "Laadpaal (leeg = auto)", "Зарядка (пусто = авто)", "Carregador (vazio = carro)", "Cargador (vacío = coche)", "Ładowarka (puste = auto)"],
+  "Auto bidirezionale": ["Bidirectional car", "Bidirektionales Auto", "Voiture bidirectionnelle", "Bidirectionele auto", "Двунаправленное авто", "Carro bidirecional", "Coche bidireccional", "Auto dwukierunkowe"],
+  "Inverti flusso auto": ["Invert car flow", "Autofluss umkehren", "Inverser le flux voiture", "Autostroom omkeren", "Инвертировать поток авто", "Inverter fluxo do carro", "Invertir flujo del coche", "Odwróć przepływ auta"],
+  "Pompa di calore: potenza": ["Heat pump: power", "Wärmepumpe: Leistung", "Pompe à chaleur : puissance", "Warmtepomp: vermogen", "Тепловой насос: мощность", "Bomba de calor: potência", "Bomba de calor: potencia", "Pompa ciepła: moc"],
+  "Inverti flusso pompa": ["Invert pump flow", "Pumpenfluss umkehren", "Inverser le flux pompe", "Pompstroom omkeren", "Инвертировать поток насоса", "Inverter fluxo da bomba", "Invertir flujo de la bomba", "Odwróć przepływ pompy"],
+  "Garage: comando apri/chiudi": ["Garage: open/close command", "Garage: Auf/Zu-Befehl", "Garage : commande ouvrir/fermer", "Garage: open/dicht-opdracht", "Гараж: команда открыть/закрыть", "Garagem: comando abrir/fechar", "Garaje: orden abrir/cerrar", "Garaż: polecenie otwórz/zamknij"],
+  "Garage: sensore porta aperta/chiusa": ["Garage: door open/closed sensor", "Garage: Torsensor auf/zu", "Garage : capteur de porte", "Garage: deursensor open/dicht", "Гараж: датчик ворот", "Garagem: sensor da porta", "Garaje: sensor de puerta", "Garaż: czujnik bramy"],
+  "Piscina: pompa di filtrazione": ["Pool: filter pump", "Pool: Filterpumpe", "Piscine : pompe de filtration", "Zwembad: filterpomp", "Бассейн: насос фильтра", "Piscina: bomba de filtragem", "Piscina: bomba de filtrado", "Basen: pompa filtrująca"],
+  "Robot tagliaerba": ["Robot mower", "Mähroboter", "Robot tondeuse", "Robotmaaier", "Робот-газонокосилка", "Robô corta-relva", "Robot cortacésped", "Robot koszący"],
+  "Piscina: temperatura": ["Pool: temperature", "Pool: Temperatur", "Piscine : température", "Zwembad: temperatuur", "Бассейн: температура", "Piscina: temperatura", "Piscina: temperatura", "Basen: temperatura"],
+  "Piscina: pompa": ["Pool: pump power", "Pool: Pumpenleistung", "Piscine : puissance pompe", "Zwembad: pompvermogen", "Бассейн: мощность насоса", "Piscina: potência da bomba", "Piscina: potencia de la bomba", "Basen: moc pompy"],
+  "Telecamere (scegline quante vuoi, fino a {n})": ["Cameras (pick any number, up to {n})", "Kameras (beliebig viele, bis {n})", "Caméras (autant que voulu, max {n})", "Camera's (zoveel je wilt, max {n})", "Камеры (сколько угодно, до {n})", "Câmaras (quantas quiser, até {n})", "Cámaras (las que quieras, hasta {n})", "Kamery (dowolna liczba, do {n})"],
+  "Nome sul pulsante": ["Button name", "Name auf der Taste", "Nom sur le bouton", "Naam op de knop", "Название на кнопке", "Nome no botão", "Nombre en el botón", "Nazwa na przycisku"],
+  "Luce": ["Light", "Licht", "Lumière", "Licht", "Свет", "Luz", "Luz", "Światło"],
+  "Importa dalla mia card Lumina": ["Import from my Lumina card", "Aus meiner Lumina-Karte importieren", "Importer depuis ma carte Lumina", "Importeren uit mijn Lumina-kaart", "Импорт из моей карты Lumina", "Importar do meu cartão Lumina", "Importar de mi tarjeta Lumina", "Importuj z mojej karty Lumina"],
+  "Importato. Premi Salva, poi riapri la card per vedere i campi compilati.": ["Imported. Press Save, then reopen the card to see the fields.", "Importiert. Speichern und Karte erneut öffnen.", "Importé. Enregistrez puis rouvrez la carte.", "Geïmporteerd. Sla op en open de kaart opnieuw.", "Импортировано. Сохраните и откройте карту снова.", "Importado. Guarde e reabra o cartão.", "Importado. Guarda y vuelve a abrir la tarjeta.", "Zaimportowano. Zapisz i otwórz kartę ponownie."],
+  "Cerco la card Lumina…": ["Looking for the Lumina card…", "Suche Lumina-Karte…", "Recherche de la carte Lumina…", "Lumina-kaart zoeken…", "Поиск карты Lumina…", "A procurar o cartão Lumina…", "Buscando la tarjeta Lumina…", "Szukam karty Lumina…"],
+  "Nessuna card Lumina trovata nelle plance.": ["No Lumina card found in dashboards.", "Keine Lumina-Karte gefunden.", "Aucune carte Lumina trouvée.", "Geen Lumina-kaart gevonden.", "Карта Lumina не найдена.", "Nenhum cartão Lumina encontrado.", "No se encontró ninguna tarjeta Lumina.", "Nie znaleziono karty Lumina."],
+  "Ho trovato più card, scegli quale copiare:": ["Several cards found, choose one:", "Mehrere Karten gefunden, bitte wählen:", "Plusieurs cartes trouvées, choisissez :", "Meerdere kaarten gevonden, kies er een:", "Найдено несколько карт, выберите:", "Vários cartões encontrados, escolha:", "Varias tarjetas encontradas, elige:", "Znaleziono kilka kart, wybierz:"],
+  "NOVITÀ: Lumina 3D PRO — la tua casa in 3D con energia, luci, garage e robot": ["NEW: Lumina 3D PRO — your home in 3D with energy, lights, garage and mower", "NEU: Lumina 3D PRO — dein Haus in 3D mit Energie, Licht, Garage und Mäher", "NOUVEAU : Lumina 3D PRO — votre maison en 3D : énergie, lumières, garage et robot", "NIEUW: Lumina 3D PRO — je huis in 3D met energie, licht, garage en maaier", "НОВИНКА: Lumina 3D PRO — ваш дом в 3D: энергия, свет, гараж и робот", "NOVIDADE: Lumina 3D PRO — a sua casa em 3D com energia, luzes, garagem e robô", "NOVEDAD: Lumina 3D PRO — tu casa en 3D con energía, luces, garaje y robot", "NOWOŚĆ: Lumina 3D PRO — twój dom w 3D: energia, światła, garaż i robot"],
+  "Qualità: alta": ["Quality: high","Qualität: hoch","Qualité : haute","Kwaliteit: hoog","Качество: высокое","Qualidade: alta","Calidad: alta","Jakość: wysoka"],
+  "Qualità: media": ["Quality: medium","Qualität: mittel","Qualité : moyenne","Kwaliteit: middel","Качество: среднее","Qualidade: média","Calidad: media","Jakość: średnia"],
+  "Qualità: bassa": ["Quality: low","Qualität: niedrig","Qualité : basse","Kwaliteit: laag","Качество: низкое","Qualidade: baixa","Calidad: baja","Jakość: niska"],
+  "Qualità del 3D": ["3D quality","3D-Qualität","Qualité 3D","3D-kwaliteit","Качество 3D","Qualidade 3D","Calidad 3D","Jakość 3D"],
+  "Lavanderia": ["Laundry","Waschküche","Buanderie","Wasruimte","Прачечная","Lavandaria","Lavandería","Pralnia"],
+  "Lavatrice: avvio": ["Washer: start","Waschmaschine: Start","Lave-linge : démarrage","Wasmachine: start","Стиральная машина: пуск","Máquina de lavar: iniciar","Lavadora: inicio","Pralka: start"],
+  "Lavatrice: consumo": ["Washer: power","Waschmaschine: Verbrauch","Lave-linge : consommation","Wasmachine: verbruik","Стиральная машина: мощность","Máquina de lavar: consumo","Lavadora: consumo","Pralka: zużycie"],
+  "Asciugatrice: avvio": ["Dryer: start","Trockner: Start","Sèche-linge : démarrage","Droger: start","Сушилка: пуск","Máquina de secar: iniciar","Secadora: inicio","Suszarka: start"],
+  "Asciugatrice: consumo": ["Dryer: power","Trockner: Verbrauch","Sèche-linge : consommation","Droger: verbruik","Сушилка: мощность","Máquina de secar: consumo","Secadora: consumo","Suszarka: zużycie"],
+  "Oggetti 3D": ["3D objects","3D-Objekte","Objets 3D","3D-objecten","3D-объекты","Objetos 3D","Objetos 3D","Obiekty 3D"],
+  "Applica": ["Apply","Übernehmen","Appliquer","Toepassen","Применить","Aplicar","Aplicar","Zastosuj"],
+  "Aggiungi oggetto": ["Add object","Objekt hinzufügen","Ajouter un objet","Object toevoegen","Добавить объект","Adicionar objeto","Añadir objeto","Dodaj obiekt"],
+  "Divano": ["Sofa","Sofa","Canapé","Bank","Диван","Sofá","Sofá","Sofa"],
+  "Letto": ["Bed","Bett","Lit","Bed","Кровать","Cama","Cama","Łóżko"],
+  "Mobile cucina": ["Kitchen unit","Küchenzeile","Meuble de cuisine","Keukenblok","Кухонный гарнитур","Móvel de cozinha","Mueble de cocina","Meble kuchenne"],
+  "Scrivania": ["Desk","Schreibtisch","Bureau","Bureau","Письменный стол","Secretária","Escritorio","Biurko"],
+  "TV": ["TV","TV","TV","TV","ТВ","TV","TV","TV"],
+  "Tavolo con sedie": ["Table with chairs","Tisch mit Stühlen","Table et chaises","Tafel met stoelen","Стол со стульями","Mesa com cadeiras","Mesa con sillas","Stół z krzesłami"],
+  "WC": ["Toilet","WC","WC","Toilet","Унитаз","Sanita","Inodoro","WC"],
+  "Doccia": ["Shower","Dusche","Douche","Douche","Душ","Duche","Ducha","Prysznic"],
+  "Uomo": ["Man","Mann","Homme","Man","Мужчина","Homem","Hombre","Mężczyzna"],
+  "Donna": ["Woman","Frau","Femme","Vrouw","Женщина","Mulher","Mujer","Kobieta"],
+  "Centro": ["Centre","Mitte","Centre","Midden","Центр","Centro","Centro","Środek"],
+  "In fondo": ["Back","Hinten","Au fond","Achter","Сзади","Ao fundo","Al fondo","Z tyłu"],
+  "Davanti": ["Front","Vorne","Devant","Voor","Спереди","À frente","Delante","Z przodu"],
+  "Sinistra": ["Left","Links","Gauche","Links","Слева","Esquerda","Izquierda","Lewo"],
+  "Destra": ["Right","Rechts","Droite","Rechts","Справа","Direita","Derecha","Prawo"],
+  "Fondo sinistra": ["Back left","Hinten links","Fond gauche","Linksachter","Сзади слева","Fundo esquerda","Fondo izquierda","Tył lewo"],
+  "Fondo destra": ["Back right","Hinten rechts","Fond droite","Rechtsachter","Сзади справа","Fundo direita","Fondo derecha","Tył prawo"],
+  "Davanti sinistra": ["Front left","Vorne links","Devant gauche","Linksvoor","Спереди слева","Frente esquerda","Delante izquierda","Przód lewo"],
+  "Davanti destra": ["Front right","Vorne rechts","Devant droite","Rechtsvoor","Спереди справа","Frente direita","Delante derecha","Przód prawo"],
+  "TV: cosa sta riproducendo": ["TV: what is playing","TV: was läuft","TV : lecture en cours","TV: wat speelt er","ТВ: что играет","TV: o que está a dar","TV: qué se reproduce","TV: co jest odtwarzane"],
+  "Telecamere": ["Cameras","Kameras","Caméras","Camera's","Камеры","Câmaras","Cámaras","Kamery"],
+  "Telecamera {n}": ["Camera {n}","Kamera {n}","Caméra {n}","Camera {n}","Камера {n}","Câmara {n}","Cámara {n}","Kamera {n}"],
+  "Telecamera {n}: dove": ["Camera {n}: where","Kamera {n}: wo","Caméra {n} : où","Camera {n}: waar","Камера {n}: где","Câmara {n}: onde","Cámara {n}: dónde","Kamera {n}: gdzie"],
+  "Esterno": ["Outside","Außen","Extérieur","Buiten","Снаружи","Exterior","Exterior","Na zewnątrz"],
+  "Lavatrice": ["Washer","Waschmaschine","Lave-linge","Wasmachine","Стиралка","Lavar roupa","Lavadora","Pralka"],
+  "Asciugatrice": ["Dryer","Trockner","Sèche-linge","Droger","Сушилка","Secar roupa","Secadora","Suszarka"],
+  "Nome della stanza": ["Room name","Raumname","Nom de la pièce","Naam van de kamer","Название комнаты","Nome da divisão","Nombre de la habitación","Nazwa pokoju"],
+  "Modello auto": ["Car model","Automodell","Modèle de voiture","Automodel","Модель авто","Modelo do carro","Modelo de coche","Model auta"],
+  "Generica": ["Generic","Allgemein","Générique","Algemeen","Обычная","Genérico","Genérico","Ogólne"],
+  "MODELLO": ["MODEL","MODELL","MODÈLE","MODEL","МОДЕЛЬ","MODELO","MODELO","MODEL"],
+  "Schermo (pollici)": ["Screen (inches)", "Bildschirm (Zoll)", "Écran (pouces)", "Scherm (inch)", "Экран (дюймы)", "Ecrã (polegadas)", "Pantalla (pulgadas)", "Ekran (cale)"],
+  "Robot tagliaerba: comandi e sensori": ["Mower: controls and sensors","Mäher: Steuerung und Sensoren","Robot tondeuse : commandes et capteurs","Maaier: bediening en sensoren","Газонокосилка: команды и датчики","Corta-relva: comandos e sensores","Cortacésped: controles y sensores","Kosiarka: sterowanie i czujniki"],
+  "Robot tagliaerba: stato (sensore)": ["Mower: status (sensor)","Mäher: Status (Sensor)","Robot tondeuse : état (capteur)","Maaier: status (sensor)","Газонокосилка: состояние (датчик)","Corta-relva: estado (sensor)","Cortacésped: estado (sensor)","Kosiarka: stan (czujnik)"],
+  "Robot tagliaerba: batteria": ["Mower: battery","Mäher: Akku","Robot tondeuse : batterie","Maaier: batterij","Газонокосилка: батарея","Corta-relva: bateria","Cortacésped: batería","Kosiarka: bateria"],
+  "Robot piscina: comandi e sensori": ["Pool robot: controls and sensors","Poolroboter: Steuerung und Sensoren","Robot piscine : commandes et capteurs","Zwembadrobot: bediening en sensoren","Робот бассейна: команды и датчики","Robô da piscina: comandos e sensores","Robot de piscina: controles y sensores","Robot basenowy: sterowanie i czujniki"],
+  "Robot piscina: stato (sensore)": ["Pool robot: status (sensor)","Poolroboter: Status (Sensor)","Robot piscine : état (capteur)","Zwembadrobot: status (sensor)","Робот бассейна: состояние (датчик)","Robô da piscina: estado (sensor)","Robot de piscina: estado (sensor)","Robot basenowy: stan (czujnik)"],
+  "Robot piscina: pausa": ["Pool robot: pause","Poolroboter: Pause","Robot piscine : pause","Zwembadrobot: pauze","Робот бассейна: пауза","Robô da piscina: pausa","Robot de piscina: pausa","Robot basenowy: pauza"],
+  "Robot piscina: stop": ["Pool robot: stop","Poolroboter: Stopp","Robot piscine : arrêt","Zwembadrobot: stop","Робот бассейна: стоп","Robô da piscina: parar","Robot de piscina: parar","Robot basenowy: stop"],
+  "Robot piscina: ritorno alla base": ["Pool robot: return to base","Poolroboter: zurück zur Basis","Robot piscine : retour à la base","Zwembadrobot: terug naar basis","Робот бассейна: вернуться на базу","Robô da piscina: voltar à base","Robot de piscina: volver a la base","Robot basenowy: powrót do bazy"],
+  "Robot tagliaerba: pausa": ["Mower: pause","Mäher: Pause","Robot tondeuse : pause","Maaier: pauze","Газонокосилка: пауза","Corta-relva: pausa","Cortacésped: pausa","Kosiarka: pauza"],
+  "Robot tagliaerba: stop": ["Mower: stop","Mäher: Stopp","Robot tondeuse : arrêt","Maaier: stop","Газонокосилка: стоп","Corta-relva: parar","Cortacésped: parar","Kosiarka: stop"],
+  "Robot tagliaerba: ritorno alla base": ["Mower: return to base","Mäher: zurück zur Basis","Robot tondeuse : retour à la base","Maaier: terug naar basis","Газонокосилка: вернуться на базу","Corta-relva: voltar à base","Cortacésped: volver a la base","Kosiarka: powrót do bazy"],
+  "Robot tagliaerba: telecamera 1": ["Mower: camera 1","Mäher: Kamera 1","Robot tondeuse : caméra 1","Maaier: camera 1","Газонокосилка: камера 1","Corta-relva: câmara 1","Cortacésped: cámara 1","Kosiarka: kamera 1"],
+  "Robot tagliaerba: telecamera 2": ["Mower: camera 2","Mäher: Kamera 2","Robot tondeuse : caméra 2","Maaier: camera 2","Газонокосилка: камера 2","Corta-relva: câmara 2","Cortacésped: cámara 2","Kosiarka: kamera 2"],
+  "Lavastoviglie": ["Dishwasher","Geschirrspüler","Lave-vaisselle","Vaatwasser","Посудомоечная машина","Máquina de lavar loiça","Lavavajillas","Zmywarka"],
+  "Lavastoviglie: avvio": ["Dishwasher: start","Geschirrspüler: Start","Lave-vaisselle : démarrage","Vaatwasser: start","Посудомоечная машина: пуск","Máquina de lavar loiça: iniciar","Lavavajillas: inicio","Zmywarka: start"],
+  "Lavastoviglie: consumo": ["Dishwasher: power","Geschirrspüler: Verbrauch","Lave-vaisselle : consommation","Vaatwasser: verbruik","Посудомоечная машина: мощность","Máquina de lavar loiça: consumo","Lavavajillas: consumo","Zmywarka: zużycie"],
+  "Sensore fumo": ["Smoke sensor","Rauchmelder","Détecteur de fumée","Rookmelder","Датчик дыма","Sensor de fumo","Sensor de humo","Czujnik dymu"],
+  "FUMO": ["SMOKE","RAUCH","FUMÉE","ROOK","ДЫМ","FUMO","HUMO","DYM"],
+  "PISCINA": ["POOL","POOL","PISCINE","ZWEMBAD","БАССЕЙН","PISCINA","PISCINA","BASEN"],
+  "Piscina: pH": ["Pool: pH","Pool: pH","Piscine : pH","Zwembad: pH","Бассейн: pH","Piscina: pH","Piscina: pH","Basen: pH"],
+  "Robot piscina: avvio": ["Pool robot: start","Poolroboter: Start","Robot piscine : démarrage","Zwembadrobot: start","Робот бассейна: пуск","Robô da piscina: iniciar","Robot de piscina: inicio","Robot basenowy: start"],
+  "Robot piscina: batteria": ["Pool robot: battery","Poolroboter: Akku","Robot piscine : batterie","Zwembadrobot: batterij","Робот бассейна: батарея","Robô da piscina: bateria","Robot de piscina: batería","Robot basenowy: bateria"],
+};
+function l3dT(lang, text) {
+  const i = L3D_ORDER.indexOf(String(lang || "").slice(0, 2).toLowerCase());
+  if (i < 0 || typeof text !== "string") return text;
+  if (L3D[text]) return L3D[text][i];
+  const nums = text.match(/\d+/g);
+  const row = nums && L3D[text.replace(/\d+/g, "{n}")];
+  if (!row) return text;
+  let k = 0;
+  return row[i].replace(/\{n\}/g, () => nums[k++]);
+}
+const LANG = new URLSearchParams(location.search).get('lang') || 'it';
+const INCHES = Number(new URLSearchParams(location.search).get('pollici')) || 0;
+const textScale = () => INCHES ? Math.max(.75, Math.min(1.6, Math.pow(11 / INCHES, .65))) : Math.max(.9, Math.min(1.45, 720 / Math.max(320, innerHeight)));
+const T = s => l3dT(LANG, s);
+document.documentElement.lang = LANG;
+document.getElementById('err').textContent = T(document.getElementById('err').textContent);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const MODELS = {auto:'glb', pompa:'stl', inverter:'glb', piscina:'glb', divano:'glb', letto:'glb', cucina:'glb', scrivania:'glb', wc:'glb', albero:'glb', palo:'glb', robot:'glb', batteria:'glb', telecamera:'glb', tv:'glb', tavolo:'glb', doccia:'glb', contatore:'glb', colonnina:'glb', lavatrice:'glb', asciugatrice:'glb', robot_piscina:'glb', auto_byd:'glb', auto_cupra:'glb', auto_mustang:'glb', auto_omoda:'glb', auto_tesla:'glb'};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 800 ? 1.25 : 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = false;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const labels = new CSS2DRenderer();
+labels.setSize(innerWidth, innerHeight);
+Object.assign(labels.domElement.style, { position: 'fixed', top: '0', left: '0', pointerEvents: 'none' });
+document.body.appendChild(labels.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06101f);
+scene.fog = new THREE.Fog(0x01060f, 25, 55);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(renderer), .04).texture;
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, .1, 250);
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .22, .35, .3));
+composer.addPass(new OutputPass());
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * .47;
+controls.minDistance = 4;
+controls.maxDistance = 70;
+
+scene.add(new THREE.HemisphereLight(0x9cc8ff, 0x0a1424, .55));
+const sun = new THREE.DirectionalLight(0xdbe9ff, 1.5);
+sun.position.set(10, 22, 14);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, far: 60 });
+sun.shadow.bias = -.0004;
+scene.add(sun);
+
+/* ---------- materiali ---------- */
+const std = (color, roughness = .6, metalness = .1, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, envMapIntensity: .55, ...extra });
+const glow = (color, k = 2.2) => new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: k });
+const M = {
+  wall: std(0xc9d3df, .85), dark: std(0x232c3a, .5, .3), roof: std(0x2c3542, .9), metal: std(0xaab6c4, .35, .85), black: std(0x0b0e13, .55, .2),
+  white: std(0xe8eef5, .35, .15), wood: std(0x8a6a4a, .6), fabric: std(0x41536e, .95), linen: std(0xdfe5ee, .9), leaf: std(0x1f5b46, .9), trunk: std(0x4a3a2c, .9),
+  grass: std(0x0f2b2a, .95), paving: std(0x3a4453, .85), road: std(0x151a23, .9), stone: std(0x8b96a5, .8),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0x8fd0ff, roughness: .04, metalness: 0, transparent: true, opacity: .13, depthWrite: false, side: THREE.DoubleSide }),
+  neon: glow(0x39d5ff), warm: glow(0xffc873, 1.6), red: glow(0xff3b3b, 1.5), green: glow(0x35ff9a),
+};
+function mesh(p, geo, mat, x, y, z, shadow = true) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = shadow && !mat.transparent;
+  m.receiveShadow = !mat.transparent;
+  p.add(m); return m;
+}
+// y = base dell'oggetto
+const box = (p, w, h, d, x, y, z, mat = M.wall) => mesh(p, new THREE.BoxGeometry(w, h, d), mat, x, y + h / 2, z);
+const rbox = (p, w, h, d, r, x, y, z, mat = M.white) => mesh(p, new RoundedBoxGeometry(w, h, d, 4, r), mat, x, y + h / 2, z);
+const cyl = (p, r, h, x, y, z, mat = M.metal, r2 = r) => mesh(p, new THREE.CylinderGeometry(r2, r, h, 28), mat, x, y + h / 2, z);
+const torus = (p, r, t, x, y, z, mat) => mesh(p, new THREE.TorusGeometry(r, t, 12, 40), mat, x, y, z);
+function tube(p, pts, r, mat) { return mesh(p, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(v => V(...v)), false, 'catmullrom', .05), 60, r, 8), mat, 0, 0, 0); }
+function texture(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+const group = (p, x = 0, y = 0, z = 0, ry = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; p.add(g); return g; };
+const tags = [];
+// testi incisi sulle superfici: [x, y, z, rotazione Y, a terra, larghezza]
+const SIGNS = {
+  'Solare · 21 pannelli': [0, .2, 3.37, 0, false, 2.3], 'Auto': [7.35, 3.55, .9, 0, false, 2.4], 'Colonnina': [9.36, 3.7, -.2, -Math.PI / 2, false, 1.5],
+  'Inverter': [10.35, 2.55, 2.9, 0, false, 1.25], 'Batteria': [9.62, 1.5, .5, Math.PI / 2, false, 1.5], 'Contatore': [14.35, 2.3, 2.9, 0, false, 1.1],
+  'Pompa di calore': [-4.05, 2.4, 3.2, 0, false, 1.6], 'Telecamere': [4.2, 2.5, 3.43, 0, false, 1.3], 'Piscina': [-2, .09, 6.5, 0, true, 2.4],
+  'Rete': [12.6, .09, 7.3, 0, true, 2], 'Stringhe': [-3.6, 7.9, .3, 0, false, 2.4], 'Garage': [7.35, 2.45, 3.14, 0, false, 1.6],
+};
+const tagByTitle = {};
+const ALARM = new Set();
+const NO_TITLE = new Set(['Robot piscina', 'Robot giardino', 'Solare · 21 pannelli', 'Inverter', 'Batteria', 'Contatore', 'Auto', 'Colonnina', 'Pompa di calore', 'Piscina', 'Telecamere']);
+function paintTag(c, title, value) {
+  const g = c.getContext('2d');
+  g.setTransform(2, 0, 0, 2, 0, 0);
+  g.clearRect(0, 0, 512, 160);
+  // ologramma Lumina: lettere bianche con perimetro ciano, nessun riquadro
+  const cyan = ALARM.has(title) ? '#ff3b30' : '#27d6ff';
+  g.textAlign = 'center'; g.lineJoin = 'round';
+  // contorno scuro per staccare dallo sfondo, filo ciano, interno bianco pieno
+  function holoText(text, y, font, edge) {
+    g.font = font;
+    g.strokeStyle = '#010b16'; g.lineWidth = edge + 7; g.strokeText(text, 256, y, 480);
+    g.strokeStyle = cyan; g.lineWidth = edge - 1; g.strokeText(text, 256, y, 480);
+    g.fillStyle = '#ffffff'; g.fillText(text, 256, y, 480);
+  }
+  const bare = NO_TITLE.has(title);
+  if (!bare) holoText(T(title).toUpperCase(), 48, '700 40px Segoe UI', 5);
+  holoText(T(value), bare ? 108 : 136, '700 76px Segoe UI', 7);
+  // righe di scansione leggere, come il resto della scena
+  g.globalCompositeOperation = 'destination-over';
+  const line = g.createLinearGradient(90, 0, 422, 0);
+  line.addColorStop(0, 'rgba(39,214,255,0)'); line.addColorStop(.5, cyan); line.addColorStop(1, 'rgba(39,214,255,0)');
+  g.fillStyle = line; if (!bare) g.fillRect(90, 62, 332, 2);
+  g.globalCompositeOperation = 'source-over';
+}
+// aggiorna il valore di un testo (dati veri dalla card)
+function setTag(o, value) {
+  if (!o || o.userData.value === value) return;
+  o.userData.value = value;
+  paintTag(o.userData.canvas, o.userData.title, value);
+  o.material.map.needsUpdate = true;
+}
+function tag(p, title, value, x, y, z) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 320;
+  paintTag(c, title, value);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  const sign = SIGNS[title], room = sign ? null : rooms.find(r => r.name === title);
+  const w = sign ? sign[5] : 2;
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 160 / 512), new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 1, depthWrite: false, depthTest: false, fog: false, toneMapped: false }));
+  o.layers.set(1);
+  o.renderOrder = 20;
+  o.userData.sign = true;
+  o.userData.canvas = c; o.userData.title = title; o.userData.value = value;
+  tagByTitle[title] = o;
+  if (sign) {
+    // staccato dalla superficie: in avanti dal muro, oppure sollevato da terra
+    o.position.set(sign[0], sign[1], sign[2]);
+    if (sign[4]) o.position.y = 1.35; else { o.position.x += Math.sin(sign[3]) * .55; o.position.z += Math.cos(sign[3]) * .55; }
+  }
+  else if (room) o.position.set(0, 2.45, -room.d / 2 + .7);
+  else { o.position.set(x, y, z); o.visible = false; }
+  p.add(o); tags.push(o); return o;
+}
+
+/* ---------- terreno, strada, giardino ---------- */
+const site = group(scene);
+box(site, 24, .4, 24, 5.2, -.42, 0, M.grass);
+const gridLines = new THREE.GridHelper(24, 24, 0x1d6f99, 0x12364f); gridLines.position.set(5.2, -.01, 0);
+gridLines.material.transparent = true; gridLines.material.opacity = .5; site.add(gridLines);
+for (const [w, d, x, z] of [[24, .06, 5.2, 12], [24, .06, 5.2, -12], [.06, 24, 17.2, 0], [.06, 24, -6.8, 0]]) box(site, w, .06, d, x, -.05, z, M.neon);
+box(site, 24, .03, 3.2, 5.2, -.01, 10.2, M.road);
+for (let x = -5; x <= 16; x += 3) box(site, 1.4, .01, .1, x, .025, 10.2, M.stone);
+box(site, 4.2, .04, 5.6, 7.2, -.01, 5.8, M.paving);                                  // vialetto del garage
+for (let z = 3.6; z < 8.6; z += .75) box(site, 1.3, .05, .6, 2.9, -.01, z, M.stone);  // camminamento
+box(site, 11.4, .05, 7.4, 0, -.02, 0, M.paving);
+function tree(x, z, s = 1) {
+  const g = group(site, x, 0, z); g.scale.setScalar(s);
+  cyl(g, .13, 1.2, 0, 0, 0, M.trunk, .08);
+  for (const [dx, dy, dz, r] of [[0, 1.8, 0, .75], [.4, 1.45, .2, .5], [-.4, 1.5, -.15, .55], [0, 2.4, .05, .45]]) mesh(g, new THREE.IcosahedronGeometry(r, 1), M.leaf, dx, dy, dz);
+}
+tree(-5.6, -10.4, 1.2); tree(1, -10.6, .9); tree(7.6, -10.4, 1.1); tree(15.8, -9, 1);
+
+for (const x of [1.9, 3.9]) for (const z of [4.4, 6.4, 8.2]) { cyl(site, .04, .45, x, 0, z, M.dark); cyl(site, .08, .08, x, .45, z, M.neon); }
+
+/* ---------- casa ---------- */
+const H = 2.8;
+const rooms = [
+  { id: 'soggiorno', name: 'Soggiorno', floor: 0, x: -2, z: 0, w: 6, d: 6, kind: 'soggiorno', text: 'Zona giorno.' },
+  { id: 'cucina', name: 'Cucina', floor: 0, x: 3, z: 1, w: 4, d: 4, kind: 'cucina', text: 'Cucina e tavolo.' },
+  { id: 'bagno', name: 'Bagno terra', floor: 0, x: 3, z: -2, w: 4, d: 2, kind: 'bagno', text: 'Bagno del piano terra.' },
+  { id: 'camera1', name: 'Camera 1', floor: 1, x: -3.33, z: -1.5, w: 3.34, d: 3, kind: 'camera', text: 'Camera da letto.' },
+  { id: 'camera2', name: 'Camera 2', floor: 1, x: 0, z: -1.5, w: 3.32, d: 3, kind: 'camera', text: 'Camera da letto.' },
+  { id: 'camera3', name: 'Camera 3', floor: 1, x: 3.33, z: -1.5, w: 3.34, d: 3, kind: 'camera', text: 'Camera da letto.' },
+  { id: 'camera4', name: 'Camera 4', floor: 1, x: -2.5, z: 1.5, w: 5, d: 3, kind: 'camera', text: 'Camera da letto.' },
+  { id: 'bagno2', name: 'Bagno sopra', floor: 1, x: 2.5, z: 1.5, w: 5, d: 3, kind: 'bagno', text: 'Bagno del primo piano.' },
+];
+for (const r of rooms) { r.temp = '21 °C'; r.power = ''; r.light = false; r.name = T(r.name); r.text = T(r.text); }
+const roomValue = r => [r.temp, r.power, r.light ? T('luce ON') : '', r.smoke ? T('FUMO') : ''].filter(Boolean).join(' · ') || '—';
+const parquet = texture(256, 256, c => {
+  c.fillStyle = '#8a6a4c'; c.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) { c.fillStyle = `hsl(28,30%,${30 + ((i * 7 + j * 11) % 12)}%)`; c.fillRect((j * 110 + i * 40) % 256 - 40, i * 32, 108, 30); }
+});
+parquet.wrapS = parquet.wrapT = THREE.RepeatWrapping; parquet.repeat.set(2, 2);
+const floorWood = std(0xffffff, .55, 0, { map: parquet });
+const tiles = std(0x9fb2c4, .3, .1);
+const books = (g, x, y, z, n) => { for (let i = 0; i < n; i++) box(g, .06, .24 + (i % 3) * .04, .18, x + i * .075, y, z, i % 4 ? M.fabric : M.warm); };
+const lamp = (g, x, z) => { cyl(g, .12, .03, x, 0, z, M.dark); cyl(g, .015, 1.3, x, 0, z, M.metal); cyl(g, .24, .28, x, 1.3, z, M.warm, .15); };
+const chair = (g, x, z) => { rbox(g, .45, .08, .45, .03, x, .45, z, M.fabric); rbox(g, .45, .5, .07, .03, x, .52, z + .22, M.fabric); for (const a of [-.18, .18]) for (const b of [-.18, .18]) cyl(g, .018, .45, x + a, 0, z + b, M.dark); };
+const furnish = {
+  soggiorno(g) {
+    rbox(g, 3, .3, 1.05, .08, -.6, .12, 1.4, M.fabric); rbox(g, 3, .55, .26, .1, -.6, .35, 1.98, M.fabric);
+    for (const x of [-2.1, .9]) rbox(g, .26, .35, 1.05, .1, x, .35, 1.4, M.fabric);
+    for (const x of [-1.55, -.6, .35]) rbox(g, .9, .16, .78, .07, x, .4, 1.32, M.fabric);
+    for (const x of [-1.8, .6]) rbox(g, .42, .34, .16, .07, x, .55, 1.72, M.linen);
+    box(g, 2.6, .02, 2, -.6, 0, .2, M.linen); rbox(g, 1.3, .08, .7, .03, -.6, .34, .1, M.wood); for (const x of [-1.15, -.05]) for (const z of [-.15, .35]) cyl(g, .025, .34, x, 0, z, M.dark);
+    rbox(g, 2.5, .42, .45, .04, -.6, .08, -2.65, M.wood); rbox(g, 1.9, 1.08, .06, .02, -.6, .85, -2.82, M.black); box(g, 1.78, .96, .01, -.6, .91, -2.78, glow(0x1b5f9e, .9));
+    for (let i = 0; i < 4; i++) { box(g, .3, .04, 1.6, -2.78, .4 + i * .45, -.9, M.wood); books(g, -2.85, .44 + i * .45, -1.4, 4); }
+    lamp(g, 2.3, 2.1); cyl(g, .2, .35, 2.4, 0, -2.4, M.white, .24); for (let i = 0; i < 5; i++) mesh(g, new THREE.IcosahedronGeometry(.18, 0), M.leaf, 2.4 + Math.sin(i * 2) * .15, .55 + i * .1, -2.4 + Math.cos(i * 2) * .15);
+  },
+  cucina(g) {
+    rbox(g, 3.6, .86, .65, .03, -.1, 0, -1.55, M.dark); box(g, 3.65, .05, .7, -.1, .86, -1.55, M.white);
+    for (let i = -1.45; i <= 1.3; i += .9) { rbox(g, .86, .7, .36, .02, i, 1.7, -1.72, M.white); box(g, .35, .02, .02, i, .74, -1.21, M.metal); box(g, .35, .02, .02, i, 1.76, -1.53, M.metal); }
+    box(g, .75, .01, .5, -.9, .915, -1.55, M.black); for (const x of [-1.08, -.72]) for (const z of [-1.67, -1.43]) { const r = torus(g, .09, .008, x, .93, z, M.red); r.rotation.x = Math.PI / 2; }
+    box(g, .6, .02, .4, .5, .915, -1.55, M.metal); tube(g, [[.5, .9, -1.8], [.5, 1.2, -1.78], [.5, 1.22, -1.62]], .018, M.metal);
+    rbox(g, .75, 1.95, .7, .05, 1.55, 0, -.7, M.metal); box(g, .03, .6, .04, 1.14, 1, -.45, M.black); box(g, .02, .12, .18, 1.17, 1.45, -.75, M.neon);
+    rbox(g, 1.7, .06, 1, .02, -.5, .74, .55, M.wood); for (const x of [-1.25, .25]) for (const z of [.15, .95]) cyl(g, .035, .74, x, 0, z, M.dark);
+    chair(g, -.9, 1.3); chair(g, -.1, 1.3); cyl(g, .12, .05, -.5, .8, .55, M.white, .17); cyl(g, .01, .8, -.5, 1.85, .55, M.dark); cyl(g, .22, .16, -.5, 1.7, .55, M.warm, .08);
+  },
+  camera(g) {
+    rbox(g, 1.5, .3, 2, .05, -.4, .1, -.35, M.wood); rbox(g, 1.42, .2, 1.9, .08, -.4, .38, -.32, M.linen); rbox(g, 1.46, .09, 1.2, .04, -.4, .54, .05, M.fabric); rbox(g, 1.6, 1, .1, .04, -.4, 0, -1.36, M.fabric);
+    rbox(g, .4, .45, .4, .03, .65, 0, -1.1, M.wood); cyl(g, .12, .16, .65, .65, -1.1, M.warm, .08);
+    rbox(g, .5, 1.9, 1.1, .03, 1.2, 0, .55, M.white);
+  },
+  studio(g) {
+    rbox(g, 2.2, .06, .85, .02, -.3, .75, -1.4, M.wood); for (const x of [-1.32, .72]) box(g, .06, .75, .75, x, 0, -1.4, M.dark);
+    for (const x of [-.72, .12]) { rbox(g, .76, .46, .04, .015, x, 1.05, -1.63, M.black); box(g, .7, .4, .006, x, 1.08, -1.605, glow(0x1e6fb8, 1)); cyl(g, .02, .2, x, .81, -1.65, M.metal); }
+    box(g, .6, .025, .2, -.3, .81, -1.2, M.dark); rbox(g, .2, .45, .45, .03, .55, .15, -1.4, M.black); box(g, .01, .3, .03, .45, .22, -1.18, M.neon);
+    rbox(g, .55, .12, .52, .05, -.3, .48, -.5, M.black); rbox(g, .52, .7, .1, .045, -.3, .62, -.22, M.black); cyl(g, .04, .45, -.3, .04, -.5, M.metal); cyl(g, .3, .04, -.3, 0, -.5, M.metal);
+    for (let i = 0; i < 4; i++) { box(g, .34, .04, 1.7, 2.22, .35 + i * .5, .5, M.wood); books(g, 2.12, .39 + i * .5, 0, 6); } lamp(g, -2.2, 1.5);
+  },
+  bagno(g) {
+    box(g, 1.2, .06, 1.2, -1.75, 0, 0, M.white); box(g, .03, 1.95, 1.2, -1.12, .06, 0, M.glass); tube(g, [[-2.38, 0, 0], [-2.38, 2.05, 0], [-2, 2.05, 0]], .018, M.metal); cyl(g, .16, .03, -2, 2, 0, M.metal);
+    rbox(g, 1.1, .5, .5, .03, .2, .35, -.65, M.wood); rbox(g, .6, .14, .42, .06, .2, .85, -.65, M.white); tube(g, [[.2, .9, -.86], [.2, 1.15, -.84], [.2, 1.15, -.7]], .015, M.metal); box(g, .9, .8, .03, .2, 1.25, -.88, M.metal); box(g, .94, .03, .02, .2, 2.08, -.86, M.neon);
+    rbox(g, .42, .4, .55, .16, 1.55, 0, .15, M.white); rbox(g, .46, .06, .5, .025, 1.55, .4, .18, M.white); rbox(g, .46, .45, .18, .05, 1.55, .42, -.1, M.white);
+    for (let y = .6; y < 1.7; y += .17) box(g, .05, .04, .7, 2.38, y, 0, M.metal);
+  },
+};
+const house = group(scene);
+for (const r of rooms) {
+  const g = group(house, r.x, r.floor * H, r.z);
+  box(g, r.w, .08, r.d, 0, 0, 0, r.kind === 'bagno' || r.kind === 'cucina' ? tiles : floorWood);
+  group(g, 0, .08, 0);
+  box(g, r.w, H - .2, .09, 0, .08, -r.d / 2 + .05, M.wall);   // muro dietro
+  r.side = [box(g, .06, H - .2, r.d, -r.w / 2 + .04, .08, 0, M.glass), box(g, .06, H - .2, r.d, r.w / 2 - .04, .08, 0, M.glass)];
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(r.w - .1, H - .3, r.d - .1), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.y = (H - .3) / 2; hit.userData.room = r; g.add(hit);
+  r.hit = hit; r.group = g;
+  r.tag = tag(g, r.name, roomValue(r), 0, 2.2, 0);
+}
+// struttura esterna: solette, pilastri, vetrate, balcone, porta
+const shell = group(scene);
+function glazing(x0, x1, y, z) {
+  box(shell, x1 - x0, 2.4, .03, (x0 + x1) / 2, y + .08, z, M.glass);
+  const n = Math.round((x1 - x0) / 1.25);
+  for (let i = 0; i <= n; i++) box(shell, .05, 2.48, .07, x0 + (x1 - x0) * i / n, y + .06, z, M.dark);
+  for (const dy of [.06, 2.48]) box(shell, x1 - x0, .07, .09, (x0 + x1) / 2, y + dy, z, M.dark);
+}
+
+box(shell, 1.2, 2.35, .08, 2.85, .05, 3.02, M.wood); box(shell, .04, .55, .05, 2.4, .9, 3.09, M.metal); 
+box(shell, 1.8, .08, 1, 2.85, 0, 3.55, M.stone); box(shell, 2, .1, 1.1, 2.85, 2.5, 3.5, M.white); box(shell, 1.9, .03, .03, 2.85, 2.49, 4.04, M.warm);
+for (const x of [-5, 5]) for (const z of [-3, 3.02]) box(shell, .22, 2 * H, .22, x, 0, z, M.white);
+box(shell, 10.5, .18, .5, 0, H - .1, 3.15, M.white); box(shell, 10.5, .035, .03, 0, H - .06, 3.42, M.neon);
+box(shell, 5.2, .12, 1.2, -2.3, H - .06, 3.9, M.white); 
+
+/* ---------- tetto con pannelli ---------- */
+const roof = group(scene, 0, 2 * H, 0);
+box(roof, 10.7, .24, 6.7, 0, -.04, 0, M.white);
+box(roof, 10.4, .05, 6.4, 0, .2, 0, M.roof);
+for (const [w, d, x, z] of [[10.7, .14, 0, 3.28], [10.7, .14, 0, -3.28], [.14, 6.7, 5.28, 0], [.14, 6.7, -5.28, 0]]) box(roof, w, .32, d, x, .16, z, M.white);
+box(roof, 10.72, .035, .02, 0, .05, 3.36, M.neon); box(roof, .02, .035, 6.72, 5.36, .05, 0, M.neon);
+const cells = texture(384, 640, (c, w, h) => {
+  c.fillStyle = '#b9c7d6'; c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 10; j++) {
+    const x = 6 + i * 62, y = 6 + j * 63;
+    const gr = c.createLinearGradient(x, y, x + 60, y + 60); gr.addColorStop(0, '#0a1c3d'); gr.addColorStop(1, '#16386b');
+    c.fillStyle = gr; c.fillRect(x, y, 60, 61);
+    c.fillStyle = 'rgba(190,210,235,.35)'; for (const dx of [15, 30, 45]) c.fillRect(x + dx, y, 1.2, 61);
+  }
+});
+const pvMat = new THREE.MeshPhysicalMaterial({ map: cells, roughness: .18, metalness: .25, clearcoat: 1, clearcoatRoughness: .05 });
+for (const z of [-2.05, -.1, 1.85]) {
+  for (let i = 0; i < 7; i++) {
+    const x = -4.05 + i * 1.18;
+    const p = group(roof, x, .62, z);
+    p.rotation.x = .45;
+    box(p, 1.12, .05, 1.55, 0, -.03, 0, M.metal);
+    mesh(p, new THREE.PlaneGeometry(1.07, 1.5), pvMat, 0, .024, 0).rotation.x = -Math.PI / 2;
+    box(roof, .05, .62, .05, x, .22, z - .6, M.metal);
+    box(roof, .05, .18, .05, x, .22, z + .62, M.metal);
+  }
+  box(roof, 8.2, .06, .1, -.51, .2, z - .6, M.metal); box(roof, 8.2, .06, .1, -.51, .2, z + .62, M.metal);
+}
+const pvTag = tag(roof, 'Solare · 21 pannelli', '6,4 kW', -.5, 1.7, 0);
+
+/* ---------- garage, auto, impianto ---------- */
+const outside = group(scene);
+box(outside, 4.6, .22, 5.6, 7.35, H - .15, .3, M.white); box(outside, 4.62, .035, .02, 7.35, H - .07, 3.12, M.neon);
+box(outside, 4.4, 2.65, .12, 7.35, 0, -2.4, M.wall);
+box(outside, .16, 2.65, 5.4, 9.48, 0, .3, M.wall);
+box(outside, .18, 2.65, .18, 5.3, 0, 2.95, M.white);
+for (const x of [6.2, 8.4]) cyl(outside, .16, .04, x, H - .2, 1.4, M.warm);
+
+// auto, ferma sul vialetto con il muso verso la strada
+const car = group(outside, 7.2, 0, .35, -Math.PI / 2);
+const paint = new THREE.MeshPhysicalMaterial({ color: 0x2b6fb8, metalness: .75, roughness: .28, clearcoat: 1, clearcoatRoughness: .06 });
+const tint = new THREE.MeshPhysicalMaterial({ color: 0x0a1a2c, metalness: .4, roughness: .05, clearcoat: 1, transparent: true, opacity: .9 });
+function profile(pts, depth, bevel, mat) {
+  const s = new THREE.Shape(); s.moveTo(...pts[0]);
+  for (const c of pts.slice(1)) c.length === 2 ? s.lineTo(...c) : c.length === 4 ? s.quadraticCurveTo(...c) : s.bezierCurveTo(...c);
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * .6, bevelSegments: 6, curveSegments: 24 });
+  g.translate(0, 0, -depth / 2);
+  return mesh(car, g, mat, 0, 0, 0);
+}
+profile([[-2.12, .45], [-1.86, .32], [-1.82, .86, -.98, .86, -.94, .32], [.94, .32], [.98, .86, 1.82, .86, 1.86, .32], [2.14, .38], [2.3, .5, 2.28, .74, 2.08, .82], [1.7, .94, 1.3, 1, .95, 1.02], [-1.25, 1.12], [-1.9, 1.14, -2.18, 1.06, -2.22, .84], [-2.24, .66, -2.2, .52, -2.12, .45]], 1.5, .17, paint);
+profile([[-1.7, 1.08], [-1.15, 1.55, -.65, 1.68, -.15, 1.68], [.35, 1.68, .75, 1.45, 1.2, 1], [-1.7, 1.08]], 1.34, .1, tint);
+for (const z of [-1, 1]) {
+  tube(car, [[-1.55, 1.2, z * .78], [-.9, 1.64, z * .74], [-.2, 1.77, z * .72], [.5, 1.6, z * .75], [1.2, 1.08, z * .8]], .028, paint);
+  box(car, .045, .6, .02, -.25, 1.08, z * .775, M.black);
+  for (const x of [-.75, .35]) box(car, .2, .035, .03, x, .86, z * .92, M.metal);
+  rbox(car, .22, .14, .3, .06, .95, 1.05, z * 1.05, paint);
+}
+for (const x of [-1.4, 1.4]) for (const z of [-.84, .84]) {
+  const w = group(car, x, .37, z), s = Math.sign(z);
+  torus(w, .27, .11, 0, 0, 0, M.black);
+  const disc = cyl(w, .23, .12, 0, 0, 0, M.dark); disc.position.set(0, 0, 0); disc.rotation.x = Math.PI / 2;
+  torus(w, .22, .015, 0, 0, s * .09, M.metal);
+  for (let i = 0; i < 5; i++) for (const off of [-.09, .09]) { const a = i * Math.PI * .4 + off; const sp = box(w, .035, .21, .025, 0, 0, 0, M.metal); sp.position.set(-Math.sin(a) * .11, Math.cos(a) * .11, s * .095); sp.rotation.z = a; }
+  const hub = cyl(w, .05, .04, 0, 0, 0, M.metal); hub.position.set(0, 0, s * .11); hub.rotation.x = Math.PI / 2;
+}
+const head = glow(0xdff4ff, 2.5);
+for (const z of [-.55, .55]) { rbox(car, .08, .09, .42, .035, 2.27, .66, z, head); rbox(car, .06, .09, .44, .025, -2.29, .84, z, M.red); }
+rbox(car, .06, .2, 1.1, .02, 2.28, .4, 0, M.black); rbox(car, .03, .12, .4, .01, -2.31, .55, 0, M.white);
+tag(outside, 'Auto', '58 %', 7.35, 3.9, .3);
+
+// colonnina sul fianco del garage, con cavo fino all'auto
+const wallbox = group(outside, 9.36, 0, .3, -Math.PI / 2);
+rbox(wallbox, .48, .68, .2, .08, 0, 1.05, 0, M.white); rbox(wallbox, .34, .3, .02, .009, 0, 1.35, .1, M.black);
+const screen = texture(128, 112, c => { c.fillStyle = '#031a2e'; c.fillRect(0, 0, 128, 112); c.fillStyle = '#7ee9ff'; c.textAlign = 'center'; c.font = '600 18px Segoe UI'; c.fillText('IN CARICA', 64, 30); c.font = '700 32px Segoe UI'; c.fillText('2,3 kW', 64, 70); for (let i = 0; i < 6; i++) { c.globalAlpha = i < 4 ? 1 : .25; c.fillRect(16 + i * 17, 85, 12, 12); } });
+mesh(wallbox, new THREE.PlaneGeometry(.31, .27), new THREE.MeshBasicMaterial({ map: screen }), 0, 1.5, .115, false);
+torus(wallbox, .09, .012, 0, 1.2, .11, M.neon);
+const carCable = group(outside), restCable = group(outside);
+tag(outside, 'Colonnina', '2,3 kW', 7.35, 3.45, .3);
+
+// parete tecnica sul lato del garage: inverter, batteria, contatore
+const tech = group(outside, 12.4, 0, 2.95);   // x locale = -z, fronte verso +x
+rbox(tech, .85, 1, .28, .07, -1.7, 1.15, .14, M.white); box(tech, .4, .2, .01, -1.7, 1.78, .29, glow(0x1c86c9, 1.4)); box(tech, .6, .025, .01, -1.7, 1.55, .29, M.green);
+for (let i = 0; i < 12; i++) box(tech, .8, .018, .06, -1.7, .78 + i * .028, .12, M.metal);
+for (let i = 0; i < 3; i++) { rbox(tech, .95, .5, .38, .05, -.35, .1 + i * .52, .19, M.white); box(tech, .5, .02, .01, -.35, .35 + i * .52, .385, M.green); }
+box(tech, 1.05, .1, .45, -.35, 0, .22, M.dark);
+rbox(tech, .55, .75, .18, .03, .9, 1.1, .09, M.stone); box(tech, .3, .16, .01, .9, 1.55, .185, M.green); for (let i = 0; i < 5; i++) box(tech, .05, .12, .02, .74 + i * .08, 1.25, .185, M.dark);
+for (const [a, b] of [[-1.85, -1.85], [-1.55, -.35], [-1.35, .9]]) tube(tech, [[a, 1.15, .12], [a, .85, .12], [b, .06, .12]], .025, M.black);
+tag(outside, 'Inverter', '2,9 kW', 10.2, 3.9, 2.6);
+
+tag(outside, 'Contatore', '0 W', 10.6, 3.4, -3);
+
+// pompa di calore a terra, accanto al muro sinistro
+const pump = group(outside, -4.05, .95, 3.43);
+box(pump, 1.35, .08, .7, 0, 0, 0, M.stone); for (const x of [-.45, .45]) box(pump, .12, .1, .6, x, .08, 0, M.black);
+rbox(pump, 1.25, .92, .5, .06, 0, .18, 0, M.white);
+const hole = cyl(pump, .36, .03, 0, 0, 0, M.black); hole.position.set(-.18, .64, .245); hole.rotation.x = Math.PI / 2;
+const rotor = group(pump, -.18, .64, .27);
+for (let i = 0; i < 4; i++) { const arm = group(rotor); arm.rotation.z = i * Math.PI / 2; box(arm, .13, .3, .012, .03, .02, 0, M.dark); }
+for (const r of [.37, .28, .19, .1]) torus(pump, r, .007, -.18, .64, .29, M.metal);
+for (let i = 0; i < 9; i++) box(pump, .28, .02, .02, .42, .32 + i * .07, .255, M.dark);
+box(pump, .1, .03, .02, .42, .99, .26, M.green);
+tube(pump, [[.6, .4, -.1], [1, .35, -.1], [1.1, .35, -.2]], .03, M.black); tube(pump, [[.6, .55, -.1], [1.05, .5, -.1], [1.12, .5, -.2]], .03, M.metal);
+tag(outside, 'Pompa di calore', '640 W', -6.6, .2, 4.8);
+
+// telecamere sugli angoli
+const cams = [];
+function cctv(x, y, z, ry) {
+  const g = group(outside, x, y, z, ry);
+  cams.push(g);
+  box(g, .16, .2, .04, 0, -.1, 0, M.white); tube(g, [[0, 0, 0], [0, 0, .18], [0, -.06, .24]], .025, M.white);
+  const h = group(g, 0, -.1, .3); h.rotation.x = .3;
+  rbox(h, .18, .15, .36, .05, 0, -.07, 0, M.white); box(h, .22, .025, .42, 0, .085, .02, M.white);
+  const lens = cyl(h, .055, .04, 0, 0, 0, M.black); lens.position.set(0, 0, .19); lens.rotation.x = Math.PI / 2;
+  torus(h, .06, .008, 0, 0, .215, M.neon); box(h, .02, .02, .01, .06, .035, .185, M.red);
+}
+cctv(-5, 2.45, 3.18, -.5); cctv(9.4, 2.4, 3.1, .5); cctv(-5, 2.45, -3.1, Math.PI + .5); cctv(9.4, 2.4, -2.3, Math.PI - .5); cctv(1.3, 2.45, 3.2, 0); cctv(-5, 5.2, 3.15, -.5); cctv(5.2, 5.2, 3.15, .5); cctv(16.5, 2.6, 2.95, .5);
+
+
+// piscina in giardino
+const water = texture(256, 256, c => {
+  c.fillStyle = '#0c86c8'; c.fillRect(0, 0, 256, 256); c.strokeStyle = '#bff2ff'; c.lineWidth = 2;
+  for (let i = 0; i < 90; i++) { const x = (i * 73) % 256, y = (i * 151) % 256, r = 9 + (i * 7) % 17; c.globalAlpha = .15 + (i % 5) * .07; for (const dx of [-256, 0, 256]) for (const dy of [-256, 0, 256]) { c.beginPath(); c.ellipse(x + dx, y + dy, r, r * .6, i, 0, 6.3); c.stroke(); } }
+});
+water.wrapS = water.wrapT = THREE.RepeatWrapping; water.repeat.set(2, 1.4);
+const pool = group(outside, -2, 0, 6.5);
+mesh(pool, new THREE.PlaneGeometry(5, 3.2), std(0xffffff, .05, .2, { map: water, emissive: 0x0a4f7a, emissiveIntensity: .35 }), 0, .09, 0, false).rotation.x = -Math.PI / 2;
+for (const [w, d, x, z] of [[6, .5, 0, -1.85], [6, .5, 0, 1.85], [.5, 3.2, -2.75, 0], [.5, 3.2, 2.75, 0]]) box(pool, w, .14, d, x, 0, z, M.wood);
+for (const [w, d, x, z] of [[5, .04, 0, -1.58], [5, .04, 0, 1.58], [.04, 3.2, -2.48, 0], [.04, 3.2, 2.48, 0]]) box(pool, w, .02, d, x, .14, z, M.neon);
+for (const z of [.6, 1.1]) tube(pool, [[2.25, 0, z], [2.25, .75, z], [2.5, .9, z], [2.8, .7, z], [2.8, .14, z]], .03, M.metal);
+for (const x of [-1.6, -.3]) { const l = group(pool, x, 0, -2.75); rbox(l, .7, .12, 1.4, .05, 0, .18, 0, M.linen); rbox(l, .7, .1, .55, .04, 0, .38, -.65, M.linen).rotation.x = -.8; for (const a of [-.28, .28]) for (const c of [-.55, .55]) cyl(l, .025, .18, a, 0, c, M.metal); }
+tag(outside, 'Piscina', '26 °C · pH 7,2', -12.2, 1.6, 1.4);
+
+// rete elettrica sulla strada e lampione
+const pole = group(outside, 14.3, 0, -6);
+cyl(pole, .14, 5, 0, 0, 0, M.stone, .09); box(pole, .1, .1, 1.6, 0, 4.6, 0, M.dark); box(pole, .1, .1, 1.1, 0, 4.2, 0, M.dark);
+for (const z of [-.7, 0, .7]) cyl(pole, .05, .14, 0, 4.7, z, M.neon);
+
+
+const post = group(outside, -2, 0, 8.5);
+cyl(post, .07, 3, 0, 0, 0, M.dark); box(post, .6, .08, .2, .22, 3, 0, M.dark); box(post, .4, .02, .14, .3, 2.98, 0, M.warm);
+
+// persone: le immagini originali, rivolte sempre verso chi guarda
+const loader = new THREE.TextureLoader();
+function person(url, room, x, z, ratio) {
+  const tex = loader.load(url); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: .05, fog: false, toneMapped: false, color: 0x9fdcff }));
+  sp.center.set(.5, 0); sp.scale.set(1.75 * ratio, 1.75, 1); sp.position.set(x, .1, z);
+  const g = rooms.find(r => r.id === room).group; g.add(sp);
+  torus(g, .32, .01, x, .11, z, M.neon).rotation.x = Math.PI / 2;
+}
+
+
+
+/* ---------- stile ologramma Jarvis: stesse forme, tutto ciano ---------- */
+const holoTime = { value: 0 };
+const holoFocus = { value: 30 };
+const tagPos = new THREE.Vector3();
+const holoCenter = { value: new THREE.Vector3() };
+const holoDir = { value: new THREE.Vector2(0, 1) };
+const holoAmt = { value: 1 };
+const holoCache = {};
+function holoMat(k) {
+  const key = k.toFixed(2);
+  return holoCache[key] ||= new THREE.ShaderMaterial({
+    uniforms: { c: { value: new THREE.Color(0x46cfff) }, s: { value: k }, t: holoTime, focus: holoFocus, hc: holoCenter, hd: holoDir, ha: holoAmt },
+    vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vY; varying float vD; varying vec3 vW; void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vY = wp.y; vD = length(cameraPosition - wp.xyz); vW = wp.xyz; vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); gl_Position = projectionMatrix * viewMatrix * wp; }',
+    fragmentShader: 'uniform float focus; uniform vec3 hc; uniform vec2 hd; uniform float ha; uniform vec3 c; uniform float s; uniform float t; varying vec3 vN; varying vec3 vV; varying float vY; varying float vD; varying vec3 vW; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0); float scan = 0.8 + 0.2 * sin(vY * 30.0 - t * 2.5); float dk = mix(1.0, mix(0.1, 1.75, smoothstep(-4.0, 4.0, dot(vW.xz - hc.xz, hd))), ha); gl_FragColor = vec4(c * (0.2 + f * 0.9) * scan, (0.012 + f * 0.27) * s * dk); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+}
+const edgeCache = {};
+const edgeMat = k => edgeCache[k] ||= new THREE.LineBasicMaterial({ color: 0x8eeaff, transparent: true, opacity: .3 * k, blending: THREE.AdditiveBlending, depthWrite: false });
+const brightMat = new THREE.MeshBasicMaterial({ color: 0x7fe6ff, toneMapped: false });
+const floorMat = new THREE.MeshBasicMaterial({ color: 0x020c1c });
+const pavingMat = new THREE.MeshBasicMaterial({ color: 0x06182e });
+const allMeshes = [];
+scene.traverse(o => { if (o.isMesh) allMeshes.push(o); });
+for (const o of allMeshes) {
+  const m = o.material;
+  if (!m || m.visible === false || o.userData.sign) continue;
+  o.castShadow = o.receiveShadow = false;
+  if (m === M.grass) { o.material = floorMat; continue; }
+  let k = 1, edges = true;
+  if (m === M.road || m === M.paving) { o.material = pavingMat; k = .6; }
+  else if (m.emissive && m.color && m.color.getHex() === 0 && m.emissiveIntensity > 0) { o.material = brightMat; edges = false; }
+  else if (m.map) { o.material = new THREE.MeshBasicMaterial({ map: m.map, color: 0x7fdcff, transparent: true, opacity: .45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }); k = .8; }
+  else { const l = m.color ? m.color.getHSL({}).l : .5; k = m.transparent ? .35 : .45 + l * .75; o.material = holoMat(k); }
+  if (edges) o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 30), edgeMat(Math.round(k * 10) / 10)));
+}
+
+/* ---------- casa moderna, sezionale, giardino, robot ---------- */
+function hm(p, geo, k, x, y, z, edge = true) {
+  const m = new THREE.Mesh(geo, holoMat(k)); m.position.set(x, y, z);
+  if (edge) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), edgeMat(Math.round(k * 10) / 10)));
+  p.add(m); return m;
+}
+const bx = (p, w, h, d, x, y, z, k = .8) => hm(p, new THREE.BoxGeometry(w, h, d), k, x, y + h / 2, z);
+const neon = (p, w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), brightMat); m.position.set(x, y + h / 2, z); p.add(m); return m; };
+const SEG = (p, pts, color, opacity) => { const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false })); p.add(l); return l; };
+
+// facciata moderna: muro pieno con la pompa, cornice a sbalzo, frangisole
+bx(shell, 1.85, 2.6, .12, -4.05, .05, 3.07, 1);
+for (const x of [-4.7, -3.4]) bx(shell, .08, .06, .45, x, .88, 3.3, 1);
+bx(shell, 4.4, .16, 1.15, 2.9, 2 * H - .05, 3.55, .8);
+bx(shell, .16, H, 1.15, 5.02, H, 3.55, .8);
+bx(shell, .16, H, 1.15, .8, H, 3.55, .8);
+neon(shell, 4.4, .03, .03, 2.9, 2 * H - .08, 4.13);
+
+neon(shell, .03, H, .03, -5.12, 0, 3.15);
+
+const backing = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.55, .05), new THREE.MeshBasicMaterial({ color: 0x04182c }));
+backing.position.set(-4.05, 1.33, 3.06); backing.add(new THREE.LineSegments(new THREE.EdgesGeometry(backing.geometry), edgeMat(1.4))); shell.add(backing);
+
+// sezionale: pannelli che salgono e scorrono sotto il soffitto
+const door = group(outside, 7.35, 0, 2.96);
+const panels = [];
+for (let i = 0; i < 5; i++) {
+  const p = group(door);
+  bx(p, 3.86, .5, .05, 0, -.25, 0, .55);
+  neon(p, 3.6, .012, .012, 0, .1, .035);
+  if (i === 3) for (const x of [-1.2, 0, 1.2]) bx(p, .8, .22, .02, x, -.13, .035, 1);
+  panels.push(p);
+}
+for (const x of [-1.98, 1.98]) { neon(door, .025, 2.62, .025, x, 0, -.06); neon(door, .025, .025, 2.6, x, 2.62, -1.35); }
+let doorOpen = 0, doorTarget = 0;
+function placeDoor() {
+  panels.forEach((p, i) => {
+    const s = .26 + i * .52 + doorOpen * 2.6;
+    if (s <= 2.6) { p.position.set(0, s, 0); p.rotation.x = 0; }
+    else { const over = s - 2.6, bend = Math.min(over / .4, 1); p.position.set(0, 2.6, -over); p.rotation.x = -bend * Math.PI / 2; }
+  });
+}
+placeDoor();
+const doorSign = { value: null };
+function setDoorSign(text) {
+  if (doorSign.value) { outside.remove(doorSign.value); tags.splice(tags.indexOf(doorSign.value), 1); }
+  doorSign.value = tag(outside, 'Garage', text, 0, 0, 0);
+}
+let garageLinked = false;   // true quando la card ha un'entità garage collegata
+let garageWant = 0, carOut = 0;
+const CAR_IN = .35, CAR_OUT = 5.9;
+function setGarage(open) {
+  garageWant = open ? 1 : 0; garageBtn.classList.toggle('on', !!open);
+  if (typeof devices !== 'undefined') devices.garage.set(open);
+  if (open) doorTarget = 1;
+  if (doorOpen !== garageWant || carOut !== garageWant) setDoorSign('in movimento');
+}
+function toggleGarage() {
+  if (garageLinked) { parent.postMessage({ type: 'lumina3d-action', action: 'garage' }, '*'); setDoorSign('comando inviato'); return; }
+  setGarage(!garageWant);
+}
+
+// giardino
+const garden = group(scene);
+const rnd = n => { const v = Math.sin(n * 91.7) * 43758.5453; return v - Math.floor(v); };
+const blades = [];
+// prato in stile Lumina: trama esagonale ciano, punti di luce, bordo sottile
+const hex = texture(256, 222, (c) => {
+  c.clearRect(0, 0, 256, 222);
+  c.strokeStyle = 'rgba(90,215,255,.55)'; c.lineWidth = 1.4;
+  const r = 256 / 12, h = Math.sqrt(3) * r;
+  for (let col = -1; col <= 9; col++) for (let row = -1; row <= 7; row++) {
+    const cx = col * r * 1.5, cy = row * h + (col & 1 ? h / 2 : 0);
+    c.beginPath(); for (let i = 0; i < 6; i++) c[i ? 'lineTo' : 'moveTo'](cx + r * Math.cos(i * Math.PI / 3), cy + r * Math.sin(i * Math.PI / 3)); c.closePath(); c.stroke();
+    if ((col * 7 + row * 13) % 5 === 0) { c.fillStyle = 'rgba(180,245,255,.9)'; c.beginPath(); c.arc(cx, cy, 2, 0, 6.3); c.fill(); }
+  }
+});
+hex.wrapS = hex.wrapT = THREE.RepeatWrapping;
+function lawn(x0, x1, z0, z1, n, seed) {
+  const w = x1 - x0, d = z1 - z0;
+  const map = hex.clone(); map.needsUpdate = true; map.repeat.set(w / 2.4, d / 2.08);
+  const field = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map, transparent: true, opacity: .34, depthWrite: false, blending: THREE.AdditiveBlending }));
+  field.rotation.x = -Math.PI / 2; field.position.set((x0 + x1) / 2, .015, (z0 + z1) / 2); garden.add(field);
+  SEG(garden, [V(x0, .02, z0), V(x1, .02, z0), V(x1, .02, z0), V(x1, .02, z1), V(x1, .02, z1), V(x0, .02, z1), V(x0, .02, z1), V(x0, .02, z0)], 0x8ff3ff, .8);
+  const pts = [];
+  for (let i = 0; i < n / 14; i++) pts.push(V(x0 + w * rnd(i + seed), .05 + rnd(i * 5) * .12, z0 + d * rnd(i * 3.1 + seed)));
+  garden.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(pts), new THREE.PointsMaterial({ color: 0x9ff4ff, size: .045, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false })));
+}
+lawn(-6.4, 9.2, -11.2, -3.7, 4200, 2);
+function bush(x, z, r) { for (let i = 0; i < 3; i++) hm(garden, new THREE.IcosahedronGeometry(r * (1 - i * .2), 1), .7, x + (i - 1) * r * .7, r * .6, z + (i % 2) * r * .4); }
+function flowers(x, z, n, seed) { for (let i = 0; i < n; i++) { const fx = x + rnd(i + seed) * 1.4 - .7, fz = z + rnd(i * 2 + seed) * .5 - .25, h = .16 + rnd(i * 4) * .16; SEG(garden, [V(fx, 0, fz), V(fx, h, fz)], 0x4fd0f0, .7); const f = new THREE.Mesh(new THREE.OctahedronGeometry(.045), brightMat); f.position.set(fx, h, fz); garden.add(f); } }
+bush(-5.6, -4, .45); bush(8.6, -4.2, .35);
+flowers(.2, -3.8, 40, 11); flowers(5, -3.8, 40, 23);
+for (let x = -6.8; x <= 17.25; x += .55) { bx(garden, .05, .85, .05, x, 0, -11.7, .6); }
+for (let z = -11.5; z <= 7.8; z += .55) { for (const x of [-6.8, 17.2]) bx(garden, .05, .85, .05, x, 0, z, .6); }
+for (const y of [.3, .75]) { neon(garden, 24, .02, .02, 5.2, y, -11.7); for (const x of [-6.8, 17.2]) neon(garden, .02, .02, 19.4, x, y, -1.8); }
+const pergola = group(garden, 12.5, 0, -8.6);
+for (const x of [-1.8, 1.8]) for (const z of [-1.3, 1.3]) bx(pergola, .14, 2.4, .14, x, 0, z, 1);
+for (let x = -1.8; x <= 1.85; x += .45) bx(pergola, .1, .08, 3, x, 2.4, 0, .6);
+for (const z of [-1.3, 1.3]) neon(pergola, 3.7, .03, .03, 0, 2.38, z);
+bx(pergola, 1.8, .08, .9, 0, .72, 0, .9); for (const x of [-.8, .8]) bx(pergola, .08, .72, .7, x, 0, 0, .7);
+for (const z of [-.85, .85]) bx(pergola, 1.8, .1, .35, 0, .42, z, .8);
+
+// robot tagliaerba
+const mower = group(garden, -15, 0, 5);
+const shellGeo = new THREE.SphereGeometry(.34, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2); shellGeo.scale(1.25, .72, 1);
+hm(mower, shellGeo, 2.6, 0, .1, 0, true);
+mower.scale.setScalar(1.35);
+const rim = new THREE.Mesh(new THREE.TorusGeometry(.34, .014, 8, 48), brightMat); rim.rotation.x = Math.PI / 2; rim.scale.x = 1.25; rim.position.y = .11; mower.add(rim);
+const wheels = [];
+for (const x of [-.27, .27]) for (const z of [-.3, .3]) { const w = hm(mower, new THREE.CylinderGeometry(.1, .1, .08, 14), 1.4, x, .1, z); w.rotation.x = Math.PI / 2; wheels.push(w); }
+bx(mower, .16, .05, .16, -.08, .34, 0, 1.4); neon(mower, .03, .06, .2, .4, .17, 0);
+const mowerSign = tag(mower, 'Robot', '', 0, 0, 0);
+const trailPts = Array.from({ length: 260 }, () => V(-2, .05, -7));
+const trail = new THREE.Line(new THREE.BufferGeometry().setFromPoints(trailPts), new THREE.LineBasicMaterial({ color: 0x8ff3ff, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false }));
+garden.add(trail);
+let mx = -2, mz = -7, mdir = 1, trailClock = 0, mowing = false, mowerLinked = false, mowerPanel = false;
+mower.position.set(-2, 0, -7);
+function setMowing(on) { mowing = !!on; mowerBtn.classList.toggle('on', mowing); devices.mower.set(mowing); }
+function toggleMower() {
+  if (mowerHolo.has() || mwCams) { mowerHolo.toggle(); lastMwPos = ''; return; }
+  if (mowerPanel) { parent.postMessage({ type: 'lumina3d-action', action: 'mower-panel' }, '*'); return; }
+  if (mowerLinked) { parent.postMessage({ type: 'lumina3d-action', action: 'mower' }, '*'); return; }
+  setMowing(!mowing);
+}
+function animateExtras(dt, time) {
+  if (doorOpen !== doorTarget) {
+    doorOpen = doorTarget > doorOpen ? Math.min(1, doorOpen + dt / 3) : Math.max(0, doorOpen - dt / 3);
+    placeDoor();
+    if (doorOpen === doorTarget && !doorTarget) setDoorSign('CHIUSO');
+  }
+  // l'auto esce a porta aperta e rientra prima che la porta si chiuda
+  if (garageWant && doorOpen > .9 && carOut < 1) { carOut = Math.min(1, carOut + dt / 2.5); if (carOut === 1) setDoorSign('APERTO'); }
+  if (!garageWant && carOut > 0) carOut = Math.max(0, carOut - dt / 2.5);
+  if (!garageWant && carOut === 0) doorTarget = 0;
+  car.position.z = CAR_IN + (CAR_OUT - CAR_IN) * carOut * carOut * (3 - 2 * carOut);
+  carCable.visible = carOut === 0;
+  restCable.visible = !carCable.visible;
+  if (!mowing) return;
+  mx += mdir * dt * 1.1;
+  let turning = 0;
+  if (mx > 8.4 || mx < -5.4) { mdir *= -1; mx = Math.max(-5.4, Math.min(8.4, mx)); mz += .6; if (mz > -4.6) mz = -10.4; turning = 1; }
+  mower.position.set(mx, Math.sin(time * 24) * .004, mz);
+  mower.rotation.y = mdir > 0 ? 0 : Math.PI;
+  for (const w of wheels) w.rotation.y += dt * 9;
+  trailClock += dt;
+  if (trailClock > .06 || turning) { trailClock = 0; trailPts.shift(); trailPts.push(V(mx, .05, mz)); trail.geometry.setFromPoints(trailPts); }
+}
+
+// la casa resta piu tenue, cosi si vede cosa c'e dentro
+const softEdge = new THREE.LineBasicMaterial({ color: 0x4fb8e0, transparent: true, opacity: .16, blending: THREE.AdditiveBlending, depthWrite: false });
+for (const g of [house, shell, roof]) g.traverse(o => {
+  if (o.userData.sign) return;
+  if (o.isLineSegments) o.material = softEdge;
+  else if (o.isMesh && o.material.uniforms && o.material.uniforms.s) o.material = holoMat(o.material.uniforms.s.value * .45);
+});
+
+// linee, flussi ed erba seguono la stessa luce
+function sideLight(shader) {
+  Object.assign(shader.uniforms, { hc: holoCenter, hd: holoDir, ha: holoAmt });
+  shader.vertexShader = 'uniform vec3 hc; uniform vec2 hd; uniform float ha; varying float vSide;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vSide = mix(1.0, mix(0.1, 1.7, smoothstep(-4.0, 4.0, dot((modelMatrix * vec4(transformed, 1.0)).xz - hc.xz, hd))), ha);');
+  shader.fragmentShader = 'varying float vSide;\n' + shader.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\n  gl_FragColor.a *= vSide;');
+}
+function lightUp() {
+  scene.traverse(o => {
+    const m = o.material;
+    if (!m || o.userData.sign || m.userData.side || !m.transparent || !(m.isLineBasicMaterial || m.isMeshBasicMaterial || m.isPointsMaterial)) return;
+    m.userData.side = true; m.onBeforeCompile = sideLight; m.needsUpdate = true;
+  });
+}
+
+/* ---------- modelli veri (Meshy) resi ologramma ---------- */
+let pumpOn = true;
+// rotazione dei modelli nuovi
+const ROT = { robot: Math.PI, batteria: 0, contatore: 0, telecamera: 0, tv: 0, tavolo: 0, doccia: 0, colonnina: 0 };
+const bufCache = {};
+async function readModel(name, rx) {
+  const type = MODELS[name];
+  const buf = (await fetchModel(name)).slice(0);
+  let root;
+  if (type === 'glb') root = (await new GLTFLoader().parseAsync(buf, '')).scene;
+  else if (type === 'fbx') root = new FBXLoader().parse(buf, '');
+  else root = new THREE.Mesh(new STLLoader().parse(buf), new THREE.MeshBasicMaterial());
+  root.updateMatrixWorld(true);
+  const parts = [];
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    if (rx) { geo.rotateX(rx); geo.computeVertexNormals(); }
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+    parts.push({ geo, nm: (geo.attributes.uv && mat && mat.normalMap) || null });
+  });
+  return parts;
+}
+function holoModel(parts) {
+  const g = new THREE.Group();
+  for (const { geo, nm } of parts) {
+    const depth = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false }));
+    depth.renderOrder = 3;
+    const skin = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      uniforms: { c: { value: new THREE.Color(0x46cfff) }, t: holoTime, nm: { value: nm }, has: { value: nm ? 1 : 0 }, focus: holoFocus, hc: holoCenter, hd: holoDir, ha: holoAmt },
+      vertexShader: 'varying vec3 vN; varying vec3 vV; varying vec2 vU; varying float vY; varying float vD; varying vec3 vW; void main(){ vU = uv; vec4 wp = modelMatrix * vec4(position,1.0); vY = wp.y; vD = length(cameraPosition - wp.xyz); vW = wp.xyz; vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); gl_Position = projectionMatrix * viewMatrix * wp; }',
+      fragmentShader: 'uniform float focus; uniform vec3 hc; uniform vec2 hd; uniform float ha; uniform vec3 c; uniform float t; uniform sampler2D nm; uniform float has; varying vec3 vN; varying vec3 vV; varying vec2 vU; varying float vY; varying float vD; varying vec3 vW; void main(){ vec3 n = vN / max(length(vN), 0.0001); float d = abs(dot(n, normalize(vV))); float f = pow(1.0 - min(d, 1.0), 2.2); float line = 0.0; if (has > 0.5) { vec2 px = vec2(1.5 / 2048.0, 0.0); vec3 a = texture2D(nm, vU + px.xy).xyz - texture2D(nm, vU - px.xy).xyz; vec3 b = texture2D(nm, vU + px.yx).xyz - texture2D(nm, vU - px.yx).xyz; line = smoothstep(0.08, 0.45, length(a) + length(b)); } float crease = smoothstep(0.12, 0.6, length(fwidth(n))); float scan = 0.85 + 0.15 * sin(vY * 45.0 - t * 2.5); float k = 0.07 + f * 0.8 + line * 0.7 + crease * 0.3; float dk = mix(1.0, mix(0.14, 1.6, smoothstep(-4.0, 4.0, dot(vW.xz - hc.xz, hd))), ha); gl_FragColor = vec4(c * scan * (0.7 + line * 0.55 + f * 0.5), clamp(k, 0.0, 1.0) * dk); }',
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1,
+    }));
+    skin.renderOrder = 4;
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 35), new THREE.LineBasicMaterial({ color: 0x8eeaff, transparent: true, opacity: .2, blending: THREE.AdditiveBlending, depthWrite: false }));
+    edges.renderOrder = 4;
+    g.add(depth, skin, edges);
+  }
+  return g;
+}
+// misura: {w} larghezza x, {h} altezza, {d} profondita z. Il modello viene centrato e appoggiato a terra.
+async function model(name, size, { ry = 0, rx = 0, sy = 1 } = {}) {
+  const inner = holoModel(await readModel(name, rx));
+  const turn = new THREE.Group(); turn.rotation.y = ry; turn.add(inner);
+  const bb = new THREE.Box3().setFromObject(turn), sz = bb.getSize(new THREE.Vector3()), mid = bb.getCenter(new THREE.Vector3());
+  const k = size.w ? size.w / sz.x : size.h ? size.h / sz.y : size.d / sz.z;
+  const g = new THREE.Group();
+  turn.position.set(-mid.x, -bb.min.y, -mid.z);
+  g.add(turn); g.scale.set(k, k * sy, k);
+  return g;
+}
+function removeIn(g, x0, x1, z0, z1) {
+  for (const c of [...g.children]) if (c.position.x >= x0 && c.position.x <= x1 && c.position.z >= z0 && c.position.z <= z1) g.remove(c);
+}
+const inside = id => rooms.find(r => r.id === id).group.children.find(c => c.isGroup);
+function at(parent, obj, x, y, z) { obj.position.set(x, y, z); parent.add(obj); }
+function fetchModel(name) {
+  return bufCache[name] ||= fetch('modelli/' + name + '.' + MODELS[name]).then(res => { if (!res.ok) throw new Error(name + ': ' + res.status); return res.arrayBuffer(); });
+}
+/* ---------- auto a scelta ---------- */
+const CAR_IDS = ["generica","byd","cupra","mustang","omoda","tesla"];
+const CAR_RY = { auto: 0, auto_byd: 0, auto_cupra: 0, auto_mustang: 0, auto_omoda: 0, auto_tesla: 0 };
+let carChoice = new URLSearchParams(location.search).get('car') || 'generica', carShown = '';
+async function setCar(id) {
+  carChoice = CAR_IDS.includes(id) ? id : 'generica';
+  const name = carChoice === 'generica' ? 'auto' : 'auto_' + carChoice;
+  if (name === carShown) return;
+  carShown = name;
+  const m = await model(name, { w: 4.6 }, { ry: CAR_RY[name] });
+  if (carShown !== name) return;   // nel frattempo ne è stata scelta un'altra
+  car.clear(); at(car, m, 0, .03, 0); lightUp();
+}
+async function loadAll() {
+  for (const name in MODELS) if (name !== 'batteria' && !name.startsWith('auto_')) fetchModel(name).catch(() => {});
+  const jobs = [
+    async () => { await setCar(carChoice); },
+    async () => { const m = await model('robot_piscina', { w: .62 }, { ry: Math.PI / 2 }); poolBotBody.add(m); },
+    async () => {
+      const m = await model('piscina', { w: 6 }, { sy: .6 });
+      pool.clear(); at(pool, m, 0, 0, 0);
+      const wm = new THREE.Mesh(new THREE.PlaneGeometry(4.7, 2.2, 1, 1), waterMat);
+      wm.rotation.x = -Math.PI / 2; wm.renderOrder = 2; at(pool, wm, 0, .36, 0);
+      pool.add(poolBot);
+    },
+    async () => {
+      const m = await model('pompa', { w: 1.55 }, { rx: -Math.PI / 2 });
+      pump.clear(); at(pump, m, 0, 0, 0);
+      rotor.position.set(-.2, .57, .36); pump.add(rotor);
+    },
+    async () => {
+      const m = await model('inverter', { h: 1.05 });
+      for (const c of [...tech.children]) if (Math.abs(c.position.x + 1.7) < .5) tech.remove(c);
+      at(tech, m, -1.7, 1.12, .3);
+    },
+    async () => { const g = inside('soggiorno'), m = await model('divano', { w: 3 }, { ry: Math.PI }); removeIn(g, -2.4, 1.2, 1.1, 2.3); at(g, m, -.6, 0, 1.55); },
+    async () => {
+      const m = await model('letto', { d: 2.1 });
+      for (const r of rooms.filter(x => x.kind === 'camera')) { const g = inside(r.id); removeIn(g, -1.3, .45, -1.5, .1); at(g, m.clone(), -.4, 0, -.35); }
+    },
+    async () => { const g = inside('cucina'), m = await model('cucina', { w: 2.75 }); removeIn(g, -2, 1.4, -2, -1.1); at(g, m, -.5, 0, -1.4); },
+    async () => {
+      const m = await model('wc', { h: .85 });
+      for (const r of rooms.filter(x => x.kind === 'bagno')) { const g = inside(r.id); removeIn(g, 1.25, 1.85, -.4, .6); at(g, m.clone(), 1.5, 0, 0); }
+    },
+    async () => {
+      const m = await model('albero', { h: 3 });
+      m.traverse(o => {
+        if (o.isLineSegments) { o.visible = false; return; }
+        const mat = o.material;
+        if (!mat || !mat.uniforms) return;
+        // sfumatura: blu profondo alla base, ciano chiaro in cima, con chiazze leggere
+        mat.fragmentShader = mat.fragmentShader.replace('gl_FragColor = vec4(c * scan', 'float up = clamp(vY / 3.0, 0.0, 1.0); float patch_ = 0.5 + 0.5 * sin(vU.x * 40.0 + vY * 7.0 + vD * 3.0); vec3 tone = mix(vec3(0.02, 0.16, 0.50), vec3(0.04, 0.55, 0.95), smoothstep(0.0, 0.65, up)); tone = mix(tone, vec3(0.45, 0.92, 1.0), smoothstep(0.55, 1.0, up) * (0.4 + 0.6 * patch_)); gl_FragColor = vec4(tone * scan');
+        mat.needsUpdate = true;
+      });
+      for (const tg of site.children.filter(c => c.isGroup)) { tg.clear(); tg.add(m.clone()); }
+    },
+    async () => {
+      const m = await model('robot', { w: .85 }, { ry: ROT.robot });
+      for (const c of [...mower.children]) if (c !== devices.mower.sprite && !c.userData.sign) mower.remove(c);
+      at(mower, m, 0, 0, 0);
+    },
+    async () => {
+      const m = await model('contatore', { h: .8 }, { ry: ROT.contatore });
+      for (const c of [...tech.children]) if (c.position.x !== 0 && Math.abs(c.position.x - .9) < .32) tech.remove(c);
+      at(tech, m, .9, 1.08, .12);
+    },
+    async () => {
+      const m = await model('telecamera', { d: .55 }, { ry: ROT.telecamera });
+      for (const g of cams) { g.clear(); at(g, m.clone(), 0, -.25, .25); }
+    },
+    async () => { const g = inside('soggiorno'), m = await model('tv', { w: 2.5 }, { ry: ROT.tv }); removeIn(g, -2, .8, -3, -2.45); at(g, m, -.6, 0, -2.55); },
+    async () => { const g = inside('cucina'), m = await model('tavolo', { w: 1.8 }, { ry: ROT.tavolo }); removeIn(g, -1.5, .5, .05, 1.7); at(g, m, -.5, 0, .75); },
+    async () => {
+      const m = await model('doccia', { h: 1.95 }, { ry: ROT.doccia });
+      for (const r of rooms.filter(x => x.kind === 'bagno')) {
+        const g = inside(r.id);
+        for (const c of [...g.children]) if (c.position.x < -1 || (c.position.x === 0 && c.position.y === 0 && c.geometry && c.geometry.type === 'TubeGeometry' && (c.geometry.computeBoundingBox(), c.geometry.boundingBox.max.x < -1.5))) g.remove(c);
+        at(g, m.clone(), -1.4, 0, 0);
+      }
+    },
+    async () => {
+      const m = await model('colonnina', { h: 1.45 }, { ry: ROT.colonnina });
+      outside.remove(wallbox);
+      at(outside, m, 8.98, 0, .45);
+    },
+    async () => { at(outside, machineModels.washer = await model('lavatrice', { h: 1.15 }), 11.7, 3.05, 1.7); },
+    async () => { at(outside, machineModels.dryer = await model('asciugatrice', { h: 1.15 }), 13.5, 3.05, 1.7); },
+    async () => { at(outside, machineModels.dishwasher = await model('asciugatrice', { h: 1.15 }), 15.3, 3.05, 1.7); },
+    async () => { const m = await model('palo', { h: 5.2 }, { ry: Math.PI / 2 }); pole.clear(); at(pole, m, 0, 0, 0); },
+  ];
+  let done = 0; const bad = [];
+  for (const job of jobs.filter(j => !/inside\(|kind === 'bagno'|kind === 'camera'/.test(j.toString()))) { try { await job(); done++; } catch (e) { console.error(e); bad.push(e.message); } }
+  for (const c of [...tech.children]) {
+    if (c.isMesh && c.geometry.type === 'TubeGeometry') { tech.remove(c); continue; }
+    if (Math.abs(c.position.x + 1.7) < .5) c.position.x -= .35;
+    else if (Math.abs(c.position.x - .9) < .32) c.position.x += .98;
+  }
+  if (/[?&]unisci=1/.test(location.search)) mergeStatic();
+  for (const c of tech.children) if (c.position.x > 1.4) c.position.x += 1.65;   // contatore in fondo a destra
+  refresh();
+  lightUp();
+  document.documentElement.dataset.modelli = done + '/' + jobs.length + (bad.length ? ' ' + bad.join(' | ') : '');
+}
+
+/* ---------- flussi di energia: stile e parametri di LuminaLux ---------- */
+const flows = [];
+const LUX = { speed: .5, base: 2.35, waveWidth: .115, waveFade: .20, waveIntensity: .6, particles: 2, trail: .9, trailIntensity: .82, intensity: 1.5, produce: 0x00ff88, consume: 0xff3d2e };
+const flowOn = { pompa: { value: 1 } };
+// stessi nomi e valori predefiniti di LuminaLux (flowGlowStore)
+const GLOW_DEF = { auraW: .154, blurWide: .339, blurTight: .533, colorW: .308, plateW: .159, coreW: .148, intensity: 1.493, brightness: 1.735, speed: .627, particleSize: .951, particleCount: 1, trailLength: .55, trailIntensity: 1.5, waveWidth: 40, waveFade: 52.51, waveIntensity: .75 };
+const GLOW = { ...GLOW_DEF };
+const U = {};
+for (const k of ['speed', 'intensity', 'brightness', 'particleSize', 'particleCount', 'trailLength', 'trailIntensity', 'waveWidth', 'waveFade', 'waveIntensity']) U[k] = { value: 0 };
+const RAD = [{ value: 0 }, { value: 0 }, { value: 0 }, { value: 0 }];   // alone, colore, nucleo, corpo
+function applyGlow() {
+  for (const k in U) U[k].value = GLOW[k];
+  RAD[0].value = (GLOW.auraW + GLOW.blurWide * .5) * .1;
+  RAD[3].value = (GLOW.plateW + GLOW.blurTight * .3) * .09;
+  RAD[1].value = GLOW.colorW * .11;
+  RAD[2].value = GLOW.coreW * .1;
+}
+applyGlow();
+const TUBE_R = .02;
+function flowMat(color, kind, len, active) {
+  return new THREE.ShaderMaterial({
+    uniforms: { c: { value: new THREE.Color(color) }, t: holoTime, kind: { value: kind }, len: { value: len }, on: active, dir: { value: 1 }, rad: RAD[kind], ...U },
+    vertexShader: 'uniform float rad; varying float vU; varying vec3 vN; varying vec3 vV; void main(){ vU = uv.x; vec3 p = position + normal * (rad - ' + TUBE_R.toFixed(3) + '); vec4 wp = modelMatrix * vec4(p,1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); gl_Position = projectionMatrix * viewMatrix * wp; }',
+    fragmentShader: `uniform vec3 c; uniform float t; uniform float kind; uniform float len; uniform float on; uniform float dir;
+      uniform float speed; uniform float intensity; uniform float brightness; uniform float particleSize; uniform float particleCount; uniform float trailLength; uniform float trailIntensity; uniform float waveWidth; uniform float waveFade; uniform float waveIntensity;
+      varying float vU; varying vec3 vN; varying vec3 vV;
+      void main(){
+        float T = 2.35 / speed;
+        float u = dir > 0.0 ? vU : 1.0 - vU;
+        float back = fract(t / T - u);
+        float ww = waveWidth / 100.0, wf = waveFade / 100.0;
+        float crest = 1.0 - smoothstep(0.0, ww, back);
+        float fade = (1.0 - smoothstep(ww, ww + wf, back)) * 0.45;
+        float wave = max(crest, fade) * waveIntensity;
+        float n = floor(particleCount + 0.5);
+        float d = fract((t / T - u) * n) / n * len;
+        float comet = max(1.0 - smoothstep(0.0, particleSize * 0.75, d), (1.0 - smoothstep(0.0, trailLength * 1.5, d)) * trailIntensity * 0.55);
+        float breathe = 0.82 + 0.18 * sin(t * 6.2831 / 3.2);
+        float soft = pow(abs(dot(normalize(vN), normalize(vV))), 2.0);
+        vec3 col = c; float a;
+        if (kind < 0.5) a = soft * (0.09 * breathe + wave * 0.28 * on + comet * 0.45 * on) * intensity;
+        else if (kind > 2.5) a = soft * (0.22 + wave * 0.35 * on + comet * 0.3 * on) * intensity * 0.67;
+        else if (kind < 1.5) { a = 0.5 + wave * 0.5 * on + comet * on; col = mix(c, vec3(0.96, 1.0, 0.98), clamp(comet * 0.65 + crest * 0.35, 0.0, 1.0) * on); }
+        else { a = (0.22 + wave + comet) * on; col = mix(c, vec3(0.96, 1.0, 0.98), 0.7); }
+        a *= on;
+        gl_FragColor = vec4(col * brightness, clamp(a, 0.0, 1.0));
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+}
+// percorso a tratti dritti (angoli retti)
+function flow(points, color, active = { value: 1 }) {
+  const path = new THREE.CurvePath();
+  for (let i = 1; i < points.length; i++) path.add(new THREE.LineCurve3(V(...points[i - 1]), V(...points[i])));
+  const len = path.getLength(), seg = Math.max(60, Math.round(len * 12));
+  const mats = [];
+  [0, 3, 1, 2].forEach((kind, order) => {
+    const mat = flowMat(color, kind, len, active); mats.push(mat);
+    const m = new THREE.Mesh(new THREE.TubeGeometry(path, seg, TUBE_R, 6), mat);
+    m.renderOrder = 6 + order; m.frustumCulled = false; m.userData.glowKind = kind; outside.add(m);
+  });
+  // colore cambiabile: verde produzione, rosso consumo
+  return { on: active, color: hex => mats.forEach(m => m.uniforms.c.value.setHex(hex)), dir: d => mats.forEach(m => m.uniforms.dir.value = d) };
+}
+// interruttori dei flussi: li accende la card con i valori veri
+const F = {};
+// verde = produzione e carica batteria
+F.solar = flow([[3.6, 6.3, 2], [5.45, 6.3, 2], [5.45, 3.15, 2], [5.45, 3.15, 3.3], [10.35, 3.15, 3.3], [10.35, 2.2, 3.3]], LUX.produce);
+F.battery = { on: { value: 0 }, color() {}, dir() {} };
+[11.65, 12.65, 13.65, 14.65].forEach((x, i) => {
+  const z = 3.62 + i * .07;
+  F['bat' + (i + 1)] = flow([[10.5, 1.12, 3.3], [10.5, .08, 3.3], [10.5, .08, z], [x, .08, z], [x, .08, 3.5]], LUX.produce, { value: 0 });
+});
+// rosso = consumi, linee parallele davanti alla casa
+F.pump = { on: flowOn.pompa, color() {}, dir() {} };
+F.pool = { on: { value: 0 }, color() {}, dir() {} };
+F.home = flow([[10.3, 1.12, 3.3], [10.3, .06, 3.3], [10.3, .06, 4.35], [2.85, .06, 4.35], [2.85, .06, 3.15]], LUX.consume);
+F.car = flow([[10.05, 1.12, 3.3], [10.05, .06, 3.3], [9.75, .06, 3.3], [9.75, .06, .45], [9.0, .06, .45]], LUX.consume);
+{
+  const soft = pts => new THREE.CatmullRomCurve3(pts.map(v => V(...v)), false, 'centripetal');
+  const rubber = new THREE.MeshBasicMaterial({ color: 0x2b7fb8, toneMapped: false });
+  const plug = (g, x, y, z) => { const m = new THREE.Mesh(new THREE.SphereGeometry(.055, 14, 10), brightMat); m.position.set(x, y, z); g.add(m); };
+  // collegato: esce dalla colonnina, cade a terra con una curva e risale alla presa dell'auto
+  const live = soft([[8.82, .98, .55], [8.66, .78, .68], [8.7, .3, .86], [8.86, .05, 1.14], [8.72, .035, 1.5], [8.42, .035, 1.55], [8.34, .09, 1.25], [8.46, .36, 1.02], [8.36, .7, 1.12], [8.16, .84, 1.22]]);
+  carCable.add(new THREE.Mesh(new THREE.TubeGeometry(live, 160, .022, 10), rubber));
+  plug(carCable, 8.82, .98, .55); plug(carCable, 8.16, .84, 1.22);
+  const len = live.getLength(), mats = [];
+  for (const kind of [0, 2]) {
+    const mat = flowMat(LUX.consume, kind, len, F.car.on); mats.push(mat);
+    const m = new THREE.Mesh(new THREE.TubeGeometry(live, 160, TUBE_R, 10), mat); m.renderOrder = 7 + kind; carCable.add(m);
+  }
+  const base = { color: F.car.color, dir: F.car.dir };
+  F.car.color = hex => { base.color(hex); mats.forEach(m => m.uniforms.c.value.setHex(hex)); };
+  F.car.dir = d => { base.dir(d); mats.forEach(m => m.uniforms.dir.value = d); };
+  // staccato: resta appeso alla colonnina
+  const hang = soft([[8.82, .98, .55], [8.68, .7, .66], [8.7, .24, .78], [8.9, .06, .86], [9.12, .16, .8], [9.16, .55, .66], [9.08, .88, .56]]);
+  restCable.add(new THREE.Mesh(new THREE.TubeGeometry(hang, 100, .022, 10), rubber));
+  plug(restCable, 8.82, .98, .55); plug(restCable, 9.08, .88, .56);
+  restCable.visible = false;
+}
+F.meter = flow([[16.0, 1.9, 3.2], [16.0, 2.9, 3.2], [10.6, 2.9, 3.2], [10.6, 2.2, 3.2]], LUX.consume, { value: 1 });
+F.gridHouse = flow([[15.85, 1.1, 3.25], [15.85, .06, 3.25], [15.85, .06, 4.9], [3.3, .06, 4.9], [3.3, .06, 3.15]], LUX.consume, { value: 0 });
+F.grid = flow([[16.15, 1.1, 3.2], [16.15, .06, 3.2], [16.75, .06, 3.2], [16.75, .06, -6], [14.3, .06, -6]], LUX.consume, { value: 0 });
+
+// dimensione, trasparenza e niente sovrapposizioni
+function layoutSigns() {
+  const narrow = innerWidth < 700, boxes = [], list = [];
+  for (const t of tags) {
+    if (!t.parent) continue;
+    if (t.userData.baseY === undefined) t.userData.baseY = t.position.y;
+    t.position.y = t.userData.baseY;
+    if (t.userData.isRoom) {
+      t.updateWorldMatrix(true, false);
+      // visto da dietro si gira di mezzo giro, così non si legge mai al contrario
+      t.rotation.set(0, camera.position.z < t.matrixWorld.elements[14] ? Math.PI : 0, 0);
+      t.scale.setScalar(THREE.MathUtils.clamp(camera.position.distanceTo(t.getWorldPosition(tagPos)) / 18, .75, 1.7) * textScale()); t.material.opacity = 1;
+      continue;
+    }
+    if (t.userData.face) { t.position.set(...t.userData.face); t.rotation.set(0, t.userData.turn ? Math.atan2(camera.position.x - t.userData.face[0], camera.position.z - t.userData.face[2]) : camera.position.z < t.userData.face[2] ? Math.PI : 0, 0); t.scale.setScalar((t.userData.faceSize || .72) * Math.min(1.25, textScale())); t.material.opacity = 1; continue; }
+    if (t.userData.isString) {
+      t.updateWorldMatrix(true, false);
+      // appoggiato sul pannello (inclinato come il pannello); visto da dietro si capovolge
+      t.rotation.set(-(Math.PI / 2 - .45), 0, camera.position.z < t.matrixWorld.elements[14] ? Math.PI : 0);
+      t.scale.setScalar(t.userData.size); t.material.opacity = 1;
+      continue;
+    }
+    t.quaternion.copy(camera.quaternion);
+    t.updateWorldMatrix(true, false);
+    const w = t.getWorldPosition(new THREE.Vector3()), dist = camera.position.distanceTo(w);
+    const k = THREE.MathUtils.clamp(dist / (narrow ? 15 : 17), 1, current ? 1.2 : 2.3);
+    t.scale.setScalar(k * textScale());
+    const side = (w.x - holoCenter.value.x) * holoDir.value.x + (w.z - holoCenter.value.z) * holoDir.value.y;
+    t.material.opacity = current ? 1 : THREE.MathUtils.lerp(.5, 1, THREE.MathUtils.smoothstep(side, -2.5, 1.5));
+    if (!t.visible) continue;
+    const pxPerUnit = innerHeight / (2 * dist * Math.tan(camera.fov * Math.PI / 360));
+    const p = w.clone().project(camera);
+    if (p.z > 1) continue;
+    list.push({ t, x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight, w: t.geometry.parameters.width * k * pxPerUnit, h: t.geometry.parameters.height * k * pxPerUnit, pxPerUnit });
+  }
+  list.length = 0;   // ogni testo resta al suo posto
+  for (const s of list) {
+    let y = s.y;
+    for (let n = 0; n < 8; n++) {
+      const hit = boxes.find(b => Math.abs(b.x - s.x) < (b.w + s.w) / 2 && Math.abs(b.y - y) < (b.h + s.h) / 2);
+      if (!hit) break;
+      y = hit.y - (hit.h + s.h) / 2 - 3;
+    }
+    boxes.push({ x: s.x, y, w: s.w, h: s.h });
+    s.t.position.y += (s.y - y) / s.pxPerUnit;
+  }
+}
+// le scritte si disegnano dopo il bagliore, cosi restano nitide
+const signRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: false });
+signRenderer.setPixelRatio(Math.min(devicePixelRatio, 2.5));
+signRenderer.setSize(innerWidth, innerHeight);
+signRenderer.toneMapping = THREE.NoToneMapping;
+Object.assign(signRenderer.domElement.style, { position: 'fixed', left: '0', top: '0', pointerEvents: 'none' });
+renderer.domElement.after(signRenderer.domElement);
+addEventListener('resize', () => signRenderer.setSize(innerWidth, innerHeight));
+function drawSigns() {
+  const bg = scene.background;
+  scene.background = null; camera.layers.set(1);
+  signRenderer.render(scene, camera);
+  camera.layers.set(0); scene.background = bg;
+}
+
+/* ---------- pulsanti 3D: luci, garage, robot ---------- */
+const devices = {}, hot = [];
+function icon(kind, on) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const plug = kind === 'drum' || kind === 'alarm';
+  const col = plug ? (on ? '#00ff88' : '#ff3d2e') : on ? '#ffd36b' : '#27d6ff';
+  g.beginPath(); g.arc(64, 64, 52, 0, 7); g.fillStyle = plug ? (on ? 'rgba(0,120,60,.95)' : 'rgba(140,20,14,.95)') : on ? 'rgba(90,60,0,.92)' : 'rgba(3,22,44,.9)'; g.fill();
+  g.shadowColor = col; g.shadowBlur = 14; g.lineWidth = 6; g.strokeStyle = col; g.stroke(); g.shadowBlur = 0;
+  g.strokeStyle = plug ? '#ffffff' : on ? '#fff3c4' : '#e8fbff'; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath();
+  if (kind === 'light') { g.arc(64, 54, 20, Math.PI * .75, Math.PI * 2.25); g.lineTo(73, 82); g.lineTo(55, 82); g.closePath(); g.moveTo(55, 93); g.lineTo(73, 93); }
+  else if (kind === 'garage') { g.moveTo(34, 92); g.lineTo(34, 52); g.lineTo(64, 34); g.lineTo(94, 52); g.lineTo(94, 92); for (const y of [62, 74, 86]) { g.moveTo(46, y); g.lineTo(82, y); } }
+  else if (kind === 'drum') { g.arc(64, 66, 27, 0, 7); g.moveTo(80, 66); g.arc(64, 66, 16, 0, Math.PI * 1.4); g.moveTo(40, 30); g.lineTo(60, 30); }
+  else if (kind === 'camera') { g.rect(32, 46, 46, 36); g.moveTo(78, 58); g.lineTo(98, 46); g.lineTo(98, 82); g.lineTo(78, 70); }
+  else if (kind === 'alarm') { g.moveTo(64, 32); g.lineTo(96, 90); g.lineTo(32, 90); g.closePath(); g.moveTo(64, 50); g.lineTo(64, 70); g.moveTo(64, 79); g.lineTo(64, 80); }
+  else if (kind === 'bot') { g.rect(38, 46, 52, 34); g.moveTo(44, 80); g.arc(44, 86, 6, 0, 7); g.moveTo(88, 80); g.arc(84, 86, 6, 0, 7); g.moveTo(48, 58); g.lineTo(80, 58); }
+  else if (kind === 'pool') { for (const y of [50, 68, 86]) { g.moveTo(32, y); g.bezierCurveTo(45, y - 14, 53, y + 14, 64, y); g.bezierCurveTo(75, y - 14, 83, y + 14, 96, y); } }
+  else { g.arc(64, 70, 28, Math.PI, 0); g.closePath(); g.moveTo(52, 82); g.arc(46, 82, 6, 0, 7); g.moveTo(88, 82); g.arc(82, 82, 6, 0, 7); }
+  g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function device(id, kind, parentGroup, x, y, z, size, press, onChange) {
+  const off = icon(kind, false), lit = icon(kind, true);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: off, transparent: true, sizeAttenuation: false, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+  sp.position.set(x, y, z); sp.scale.set(size * .062, size * .062, 1); sp.renderOrder = 18; sp.layers.set(1); sp.userData.sign = true;
+  parentGroup.add(sp);
+  const d = devices[id] = { id, sprite: sp, base: sp.scale.x, press, on: false, set(v) { d.on = !!v; sp.material.map = d.on ? lit : off; if (onChange) onChange(d.on); } };
+  hot.push(d); return d;
+}
+function lightGlow(parentGroup, w, h, d, x, y, z) {
+  const g = group(parentGroup, x, y, z);
+  const add = (geo, op, py, rx = 0) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffb648, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false })); m.position.y = py; m.rotation.x = rx; m.userData.sign = true; m.renderOrder = 5; g.add(m); };
+  add(new THREE.BoxGeometry(w - .15, h, d - .15), .07, h / 2 + .06);
+  add(new THREE.PlaneGeometry(w - .15, d - .15), .3, .1, -Math.PI / 2);
+  add(new THREE.SphereGeometry(.14, 16, 10), .95, h - .15);
+  g.visible = false; return g;
+}
+let linked = {};   // luci collegate a un'entità: comanda Home Assistant
+function setLight(id, on) {
+  devices['light_' + id].set(on);
+  const r = rooms.find(x => x.id === id);
+  if (r) { r.light = !!on; setTag(r.tag, roomValue(r)); }
+}
+function pressLight(id) {
+  if (linked[id]) parent.postMessage({ type: 'lumina3d-action', action: 'light', room: id }, '*');
+  setLight(id, !devices['light_' + id].on);
+}
+for (const r of rooms) {
+  const warm = lightGlow(r.group, r.w, H - .35, r.d, 0, 0, 0);
+  const back = r.floor === 1 && r.z < 0;
+  device('light_' + r.id, 'light', r.group, 0, back ? 1.9 : .75, r.d / 2 - .1, .4, () => pressLight(r.id), on => warm.visible = on);
+}
+const garageGlow = lightGlow(outside, 4.3, 2.4, 5.3, 7.35, 0, .3);
+device('light_garage', 'light', outside, 8.75, 2.05, 3.35, .42, () => pressLight('garage'), on => garageGlow.visible = on);
+device('garage', 'garage', outside, 5.45, 1.35, 3.5, .62, () => toggleGarage());
+device('mower', 'mower', scene, -4.6, 1, -4.4, .55, () => toggleMower());
+tag(outside, 'Robot giardino', '78 %', -4.6, 1.6, -4.4);
+{ const t = tagByTitle['Robot giardino']; t.userData.face = [-4.6, 1.6, -4.4]; t.userData.turn = true; t.userData.faceSize = .6; t.userData.hidden = true; }
+device('poolbot', 'bot', outside, -5.4, .9, 7.7, .55, () => togglePoolBot());
+tag(outside, 'Robot piscina', '82 %', -5.4, 1.5, 7.7);
+tagByTitle['Robot piscina'].userData.face = [-5.4, 1.5, 7.7]; tagByTitle['Robot piscina'].userData.turn = true; tagByTitle['Robot piscina'].userData.faceSize = .6;
+device('pool', 'pool', outside, -5.2, .9, 6.5, .55, () => togglePool());
+const stringTags = [];
+function setStrings(list) {
+  const cols = Math.max(1, Math.ceil(list.length / 3));
+  list.slice(0, 18).forEach(([name, value], i) => {
+    const key = 'str' + i;
+    if (!stringTags[i]) { NO_TITLE.add(key); const t = tag(roof, key, '', 0, 0, 0); t.geometry = new THREE.PlaneGeometry(1.5, 1.5 * 160 / 512); t.visible = true; stringTags[i] = t; }
+    const t = stringTags[i], row = Math.floor(i / cols), col = i % cols;
+    t.position.set(-.5 + (col - (cols - 1) / 2) * (7.2 / cols), .8, 1.85 - row * 1.95);
+    t.userData.isString = true; t.userData.size = Math.min(1.6, 7 / cols / 1.5);
+    t.userData.baseY = t.position.y; t.userData.hidden = false;
+    setTag(t, name + '  ' + value);
+  });
+  stringTags.forEach((t, i) => { if (i >= list.length) { t.userData.hidden = true; t.visible = false; } });
+}
+pvTag.position.set(0, 1.5, 0); pvTag.userData.baseY = 1.5;
+
+/* ---------- batterie: fino a 4, ognuna con 4 tacche da 25% ---------- */
+for (const c of [...tech.children]) if (c.position.x !== 0 && Math.abs(c.position.x + .35) < .55) tech.remove(c);
+const BAT_X = [-.75, .25, 1.25, 2.25];
+const techB = group(outside, 12.4, 0, 2.95);
+// stessa resa olografica dei modelli veri, senza maschera di profondità così si vede il riempimento
+function holoParts(geos) {
+  const g = holoModel(geos.map(geo => ({ geo, nm: null })));
+  for (const c of [...g.children]) if (c.isMesh && c.material.colorWrite === false) g.remove(c);
+  return g;
+}
+const rb = (w, h, d, r, x, y, z) => new RoundedBoxGeometry(w, h, d, 4, r).translate(x, y, z);
+const MOD_H = .285, MOD_Y = i => .12 + i * .305;
+const batteries = BAT_X.map(x => {
+  const g = group(techB, x, .05, .3), segs = [];
+  g.scale.setScalar(1.8);
+  const geos = [rb(.41, .07, .37, .02, 0, .045, 0), rb(.34, .03, .3, .01, 0, .095, 0)];
+  for (const sx of [-.15, .15]) geos.push(rb(.06, .03, .3, .01, sx, 0, 0));          // piedini
+  for (let i = 0; i < 4; i++) {
+    const y = MOD_Y(i) + MOD_H / 2;
+    geos.push(rb(.39, MOD_H, .34, .04, 0, y, 0));                                      // modulo
+    geos.push(rb(.3, .19, .016, .006, 0, y - .01, .175));                              // finestra frontale
+    geos.push(rb(.11, .018, .02, .006, 0, y + .11, .176));                             // maniglia
+    for (const sx of [-1, 1]) {
+      geos.push(rb(.022, .17, .26, .008, sx * .2, y, 0));                              // fianchetti
+      for (let k = 0; k < 4; k++) geos.push(rb(.012, .012, .2, .004, sx * .214, y - .054 + k * .036, 0));   // alette
+      geos.push(new THREE.CylinderGeometry(.008, .008, .012, 10).rotateX(Math.PI / 2).translate(sx * .165, y + .11, .173));   // viti
+    }
+  }
+  const top = MOD_Y(4);
+  geos.push(rb(.4, .09, .35, .035, 0, top + .035, 0), rb(.2, .012, .02, .004, 0, top + .035, .178));
+  for (const sx of [-.12, -.04, .08]) geos.push(new THREE.CylinderGeometry(.022, .022, .05, 16).translate(sx, top + .1, -.05));   // connettori
+  g.add(holoParts(geos));
+  for (let i = 0; i < 4; i++) {
+    const y0 = MOD_Y(i) + MOD_H / 2 - .095;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { c: { value: new THREE.Color(0x00ff88) }, t: holoTime, dir: { value: .35 }, ph: { value: i * 1.7 + x * 5 } },
+      vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 c; uniform float t; uniform float dir; uniform float ph; varying vec2 vU; void main(){ float x = vU.x, y = vU.y; float top = 0.9 + 0.055 * sin(x * 9.0 + t * 3.2 + ph) + 0.03 * sin(x * 21.0 - t * 5.0 + ph); float top2 = top + 0.05 + 0.04 * sin(x * 13.0 - t * 2.4 + ph); if (y > top2) discard; if (y > top) { gl_FragColor = vec4(c, 0.35); return; } float flow = t * dir * 0.9; float s = sign(dir); float ch = fract((y - flow) * 2.4 + s * abs(x - 0.5) * 1.5); float arrow = smoothstep(0.0, 0.07, ch) * (1.0 - smoothstep(0.2, 0.3, ch)) * (abs(dir) > 0.5 ? 1.0 : 0.25) * (1.0 - smoothstep(0.28, 0.46, abs(x - 0.5))); vec3 col = mix(c * 0.3, c * 0.95, y) + c * 0.18 * sin((y - flow * 0.5) * 11.0 + sin(x * 6.0 + t * 2.0) * 1.4); float sweep = exp(-pow((x + y * 0.35 - (fract(t * 0.3 + ph * 0.13) * 2.2 - 0.4)) * 8.0, 2.0)); vec2 g = vec2(x * 9.0, (y - flow * 0.7 - t * 0.15) * 7.0); float r = fract(sin(dot(floor(g), vec2(12.9, 78.2)) + ph) * 43758.5); float spark = step(0.8, r) * (1.0 - smoothstep(0.05, 0.28, length(fract(g) - 0.5))) * (0.6 + 0.4 * sin(t * 8.0 + r * 40.0)); float crest = 1.0 - smoothstep(0.0, 0.075, top - y); float edge = 1.0 - smoothstep(0.0, 0.07, min(x, 1.0 - x)); vec3 white = vec3(0.92, 1.0, 0.96); col = mix(col, white, clamp(crest * 0.9 + arrow * 0.8 + spark + sweep * 0.45, 0.0, 1.0)); col += c * edge * 0.6; gl_FragColor = vec4(col, clamp(0.55 + crest * 0.4 + arrow * 0.35 + spark * 0.4 + edge * 0.3, 0.0, 0.97)); }',
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    mat.color = mat.uniforms.c.value;
+    const fill = new THREE.Mesh(new THREE.BoxGeometry(.3, .19, .03), mat); fill.userData.sign = true; fill.renderOrder = 9; fill.position.set(0, y0, .18); fill.userData.y0 = y0; g.add(fill); segs.push(fill);
+  }
+  const led = new THREE.Mesh(new THREE.BoxGeometry(.18, .014, .008), new THREE.MeshBasicMaterial({ color: 0x00ff88, toneMapped: false }));
+  led.position.set(0, top + .035, .19); led.userData.sign = true; g.add(led);
+  const c = document.createElement('canvas'); c.width = 256; c.height = 160;
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(.54, .35), new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+  face.position.set(0, top + .29, .1); face.layers.set(1); face.renderOrder = 22; face.userData.sign = true; g.add(face);
+  return { g, segs, c, map, soc: 0, mode: 0, text: '' };
+});
+function setBatteries(list) {
+  batteries.forEach((b, i) => {
+    const x = list[i] || { soc: 0, power: '', empty: true };
+    b.g.visible = true;
+    b.soc = Math.max(0, Math.min(100, Number(x.soc) || 0)); b.mode = x.mode || 0;
+    const text = x.empty ? '—' : Math.round(b.soc) + '%|' + (x.power || '');
+    if (text === b.text) return;
+    b.text = text;
+    const q = b.c.getContext('2d'); q.clearRect(0, 0, 256, 160); q.textAlign = 'center'; q.lineJoin = 'round';
+    const put = (t, y, px) => { q.font = '700 ' + px + 'px Segoe UI'; q.strokeStyle = '#04223a'; q.lineWidth = 9; q.strokeText(t, 128, y, 250); q.fillStyle = '#fff'; q.fillText(t, 128, y, 250); };
+    put(x.empty ? '—' : Math.round(b.soc) + '%', 72, 76); put(x.power || '', 138, 52);
+    b.map.needsUpdate = true;
+  });
+}
+function animateBatteries(time) {
+  for (const b of batteries) {
+    if (!b.g.visible) continue;
+    // in carica la tacca che si sta riempiendo sale; in scarica scende
+    const edge = b.mode > 0 ? Math.min(3, Math.floor(b.soc / 25)) : Math.max(0, Math.ceil(b.soc / 25) - 1);
+    b.segs.forEach((m, i) => {
+      let part = Math.max(0, Math.min(1, (b.soc - i * 25) / 25));
+      if (b.mode && i === edge && b.soc < 100) { const w = (time * .7) % 1; part = b.mode > 0 ? part + (1 - part) * w : part * (1 - w * .8); }
+      m.visible = part > .01;
+      m.scale.y = Math.max(.01, part); m.position.y = m.userData.y0 + .095 * m.scale.y;
+      m.material.color.setHex(b.soc < 20 ? 0xff3d2e : 0x00ff88);
+      m.material.uniforms.dir.value = b.mode || .3;
+    });
+  }
+}
+
+/* ---------- acqua della piscina ---------- */
+const waterU = { t: holoTime, pump: { value: 0 } };
+const waterMat = new THREE.ShaderMaterial({
+  uniforms: waterU, transparent: true, depthWrite: false,
+  vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform float t; uniform float pump; varying vec2 vU;
+    float ripple(vec2 p, vec2 c, float sp){ float d = length(p - c); return max(0.0, sin(d * 15.0 - t * sp * 5.0)) * exp(-d * 1.15); }
+    void main(){
+      vec2 p = vU * vec2(4.7, 2.2);
+      float sp = 1.0 + pump * 1.8;
+      // reticolo di luce sul fondo (caustiche)
+      vec2 q = p * 2.0 + vec2(sin(t * 0.3 * sp), cos(t * 0.25 * sp)) * 0.7;
+      float c = 0.0;
+      for (int i = 0; i < 3; i++) { q += vec2(sin(q.y * 1.7 + t * 0.7 * sp), cos(q.x * 1.9 - t * 0.6 * sp)) * 0.35; c += abs(sin(q.x * 2.0) * sin(q.y * 2.0)); }
+      float web = pow(1.0 - clamp(c / 3.0 * 1.5, 0.0, 1.0), 3.0);
+      // più scuro al centro, più chiaro verso i bordi
+      vec2 e = abs(vU - 0.5) * 2.0;
+      float edge = max(e.x, e.y);
+      vec3 col = mix(vec3(0.015, 0.30, 0.56), vec3(0.12, 0.74, 0.92), smoothstep(0.15, 1.0, edge));
+      col += vec3(0.5, 0.92, 1.0) * web * (0.45 + 0.35 * pump);
+      // piccole onde che riflettono la luce
+      float wave = sin(p.x * 5.0 + t * 1.1 * sp + sin(p.y * 3.0 + t * 0.6)) * sin(p.y * 6.5 - t * 0.9 * sp + sin(p.x * 2.5));
+      col += vec3(0.8, 1.0, 1.0) * pow(max(wave, 0.0), 6.0) * 0.55;
+      // pompa accesa: getti dalla parete e corrente che scorre
+      float jets = ripple(p, vec2(4.55, 0.55), sp) + ripple(p, vec2(4.55, 1.65), sp);
+      float stream = pow(max(0.0, sin(p.x * 3.2 - t * 3.4 * sp + sin(p.y * 4.0) * 1.6)), 5.0) * smoothstep(1.2, 4.6, p.x);
+      col += vec3(0.85, 1.0, 1.0) * (jets * 0.6 + stream * 0.28) * pump;
+      col += vec3(0.7, 1.0, 1.0) * smoothstep(0.88, 1.0, edge) * 0.25;
+      gl_FragColor = vec4(col, 0.66);
+    }`,
+});
+
+/* ---------- robot della piscina: pulisce il fondo, poi sale e pulisce il pelo dell'acqua ---------- */
+const poolBot = new THREE.Group();
+const poolBotBody = new THREE.Group();
+poolBot.add(poolBotBody);
+let botOn = false, botLinked = false;
+const bot = { mode: 'parked', t: 0, x: -2.7, z: 1.3, dir: 1, y: .36, yaw: 0, pitch: 0, edge: 0 };
+const BOT_X = 2.0, BOT_Z = .8, FX = 1.75, FZ = .6, FLOOR_Y = .13, LINE_Y = .335;
+function setBot(on) {
+  botOn = !!on; devices.poolbot.set(botOn);
+  if (botOn && bot.mode === 'parked') { bot.mode = 'floor'; bot.t = 0; bot.x = -FX; bot.z = -FZ; bot.dir = 1; bot.y = LINE_Y; }
+}
+window.lumina3dDebug = { setBot, bot, camera, controls };
+let botPanel = false;
+function togglePoolBot() {
+  // con comandi e sensori scelti si apre il pannello; altrimenti avvia / ferma direttamente
+  if (botHolo.has()) { botHolo.toggle(); return; }   // la scheda olografica si apre solo con il tasto
+  if (botPanel) { parent.postMessage({ type: 'lumina3d-action', action: 'poolbot-panel' }, '*'); return; }
+  if (botLinked) parent.postMessage({ type: 'lumina3d-action', action: 'poolbot' }, '*');
+  setBot(!botOn);
+}
+function setBotData(d) {
+  if (!d) return;
+  botLinked = !!d.linked; botPanel = !!d.panel;
+  if (botLinked || botPanel) setBot(d.on);
+  setTag(tagByTitle['Robot piscina'], d.battery || '\u2014'); tagByTitle['Robot piscina'].userData.hidden = !d.battery; setBotItems(d.items, d.cmds);
+}
+/* mini scheda olografica accanto al pulsante del robot: tutti i sensori e i comandi scelti */
+{
+  const st = document.createElement('style');
+  st.textContent = '.botholo{position:fixed;z-index:6;display:none;min-width:150px;max-width:230px;padding:6px 8px;border:1px solid #29d9f0;border-radius:8px;background:rgba(6,26,46,.78);box-shadow:0 0 14px #1fa8ff77,inset 0 0 12px #1fa8ff33;color:#d8f8ff;font:11px/1.35 Segoe UI,Roboto,sans-serif;pointer-events:auto;backdrop-filter:blur(2px)}'
+    + '.botholo b{display:block;color:#4ff0ff;font-size:10px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:3px}'
+    + '.botholo div{display:flex;justify-content:space-between;gap:8px;padding:1px 0;border-top:1px solid rgba(41,217,240,.18)}'
+    + '.botholo div span:first-child{opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    + '.botholo div span:last-child{font-weight:600;color:#fff;white-space:nowrap}'
+    + '.botholo button{background:none;border:1px solid #29d9f0;border-radius:8px;color:#4ff0ff;font-size:10px;padding:0 8px;cursor:pointer}';
+  document.head.appendChild(st);
+}
+function makeHoloCard(devId, show) {
+const botCard = document.createElement('div');
+botCard.className = 'botholo';
+document.body.appendChild(botCard);
+let botItemsKey = '', hasC = false, opened = false;
+botCard.style.display = 'none';
+function sync() { botCard.style.display = hasC && opened ? 'block' : 'none'; }
+function setBotItems(items, cmds) {
+  items = items || []; cmds = cmds || [];
+  const key = JSON.stringify([items, cmds]);
+  if (key === botItemsKey) return;
+  botItemsKey = key; botCard.textContent = '';
+  if (!items.length && !cmds.length) { hasC = false; sync(); return; }
+  if (!items.length) items = [];
+  // toglie dall'inizio dei nomi le parole uguali per tutti (es. il nome del robot)
+  let pre = items.length ? items[0].name.split(' ') : [];
+  for (const it of items) { const w = it.name.split(' '); let n = 0; while (n < pre.length && n < w.length && pre[n] === w[n]) n++; pre = pre.slice(0, n); }
+  if (items.length < 2 || pre.length >= items[0].name.split(' ').length) pre = [];
+  const head = document.createElement('b'); head.textContent = pre.join(' ') || 'Robot'; botCard.appendChild(head);
+  for (const it of items) {
+    const row = document.createElement('div'), a = document.createElement('span'), z = document.createElement('span');
+    a.textContent = it.name.split(' ').slice(pre.length).join(' ') || it.name;
+    if (it.domain === 'button' || it.domain === 'input_button') {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = '\u25B6';
+      b.addEventListener('click', ev => { ev.stopPropagation(); parent.postMessage({ type: 'lumina3d-action', action: 'entity-act', id: it.id }, '*'); });
+      z.appendChild(b);
+    } else {
+      z.textContent = it.value; z.style.cursor = 'pointer';
+      z.addEventListener('click', ev => { ev.stopPropagation(); parent.postMessage({ type: 'lumina3d-action', action: 'entity-act', id: it.id }, '*'); });
+    }
+    row.append(a, z); botCard.appendChild(row);
+  }
+  if (cmds.length) {
+    // comandi: avvio, pausa, stop, ritorno alla base
+    const row = document.createElement('div'), SYM = { start: ['\u25B6', 'Start'], pause: ['\u23F8', 'Pause'], stop: ['\u23F9', 'Stop'], home: ['\u2302', 'Base'] };
+    row.style.cssText = 'justify-content:space-around;padding-top:4px';
+    for (const c of cmds) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = SYM[c.cmd][0]; b.title = SYM[c.cmd][1]; b.style.cssText = 'font-size:14px;padding:1px 9px';
+      b.addEventListener('click', ev => { ev.stopPropagation(); parent.postMessage({ type: 'lumina3d-action', action: 'entity-act', id: c.id, cmd: c.cmd }, '*'); });
+      row.appendChild(b);
+    }
+    botCard.appendChild(row);
+  }
+  hasC = true; sync();
+}
+function placeBotCard() {
+  if (botCard.style.display === 'none') return;
+  const p = devices[devId].sprite.getWorldPosition(new THREE.Vector3()).project(camera);
+  if (current || p.z > 1 || (show && !show())) { botCard.style.visibility = 'hidden'; return; }
+  botCard.style.visibility = 'visible';
+  // sotto al pulsante, così non copre la piscina né il robot
+  const x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight, w = botCard.offsetWidth, h = botCard.offsetHeight;
+  botCard.style.left = Math.max(4, Math.min(innerWidth - w - 4, x - w / 2)) + 'px';
+  botCard.style.top = Math.max(4, Math.min(innerHeight - h - 60, y + 30)) + 'px';
+}
+return { set: setBotItems, place: placeBotCard, has: () => hasC, isOpen: () => opened, toggle: () => { opened = !opened; sync(); } };
+}
+// il robot del giardino sta dietro la casa: la sua scheda si vede solo se guardi la casa da dietro
+const botHolo = makeHoloCard('poolbot'), mowerHolo = makeHoloCard('mower');
+let mwCams = 0, lastMwPos = '';
+function postMowerPos() {
+  if (!mwCams || !EMBED_MODE) return;
+  // i riquadri seguono il robot mentre lavora e si accendono da soli; da fermo si vedono solo guardando da dietro
+  const p = new THREE.Vector3(mower.position.x, .9, mower.position.z).project(camera);
+  const vis = !current && p.z < 1 && mowerHolo.isOpen();
+  const x = Math.round((p.x + 1) / 2 * innerWidth), y = Math.round((1 - p.y) / 2 * innerHeight), key = vis + ',' + x + ',' + y;
+  if (key !== lastMwPos) { lastMwPos = key; parent.postMessage({ type: 'lumina3d-mowerpos', x, y, v: vis }, '*'); }
+}
+function setBotItems(items, cmds) { botHolo.set(items, cmds); }
+function setMowerItems(items, cmds) { mowerHolo.set(items, cmds); }
+function animatePool(dt, time) {
+  botHolo.place(); mowerHolo.place(); postMowerPos();
+  waterU.pump.value += ((poolOn ? 1 : 0) - waterU.pump.value) * Math.min(1, dt * 1.8);
+  const b = bot, ease = k => Math.min(1, dt * k);
+  if (!botOn && b.mode !== 'parked') b.mode = 'return';
+  b.t += dt;
+  // il davanti del modello è +x: con rotazione y = a guarda verso (cos a, -sin a) sul piano
+  if (b.mode === 'floor') {                       // avanti e indietro lungo la vasca, sul fondo
+    b.y += (FLOOR_Y - b.y) * ease(3); b.pitch += (0 - b.pitch) * ease(3);
+    b.x += b.dir * dt * .55;
+    if (Math.abs(b.x) > FX) { b.x = Math.sign(b.x) * FX; b.dir *= -1; b.z += .4; if (b.z > FZ) b.z = -FZ; }
+    b.yaw = b.dir > 0 ? 0 : Math.PI;
+    if (b.t > 22) { b.mode = 'climb'; b.t = 0; }
+  } else if (b.mode === 'climb') {                // va contro la parete lunga e sale
+    const k = Math.min(1, b.t / 3.2);
+    b.z += (BOT_Z - b.z) * ease(2); b.yaw = -Math.PI / 2;
+    b.y = FLOOR_Y + (LINE_Y - FLOOR_Y) * k * k; b.pitch = -.7 * k;
+    if (k >= 1) { b.mode = 'line'; b.t = 0; b.edge = 0; }
+  } else if (b.mode === 'line') {                 // percorre il bordo dell'acqua, a filo
+    const per = 2 * (2 * BOT_X + 2 * BOT_Z);
+    b.edge = (b.edge + dt * .5) % per;
+    let e = b.edge, x, z, yaw;
+    if (e < 2 * BOT_X) { x = -BOT_X + e; z = BOT_Z; yaw = 0; }
+    else if ((e -= 2 * BOT_X) < 2 * BOT_Z) { x = BOT_X; z = BOT_Z - e; yaw = Math.PI / 2; }
+    else if ((e -= 2 * BOT_Z) < 2 * BOT_X) { x = BOT_X - e; z = -BOT_Z; yaw = Math.PI; }
+    else { e -= 2 * BOT_X; x = -BOT_X; z = -BOT_Z + e; yaw = -Math.PI / 2; }
+    b.x += (x - b.x) * ease(6); b.z += (z - b.z) * ease(6); b.yaw = yaw;
+    b.y = LINE_Y + Math.sin(time * 3) * .004; b.pitch = -.12;
+    if (b.t > 18) { b.mode = 'dive'; b.t = 0; }
+  } else if (b.mode === 'dive') {                 // torna sul fondo
+    b.y += (FLOOR_Y - b.y) * ease(1.6); b.pitch += (0 - b.pitch) * ease(2); b.z += (0 - b.z) * ease(.8);
+    if (b.t > 3) { b.mode = 'floor'; b.t = 0; b.z = -FZ; b.x = -FX; b.dir = 1; }
+  } else if (b.mode === 'return') {               // torna al bordo e si ferma
+    const dx = -2.7 - b.x, dz = 1.3 - b.z, d = Math.hypot(dx, dz);
+    b.y += (LINE_Y - b.y) * ease(2); b.pitch += (0 - b.pitch) * ease(2);
+    if (d > .08) { b.x += dx / d * dt * .9; b.z += dz / d * dt * .9; b.yaw = Math.atan2(-dz, dx); } else b.mode = 'parked';
+  } else { b.x += (-2.7 - b.x) * ease(4); b.z += (1.3 - b.z) * ease(4); b.y += (LINE_Y + .02 - b.y) * ease(4); b.pitch = 0; }
+  poolBotBody.position.set(b.x, b.y, b.z);
+  poolBotBody.rotation.set(0, b.yaw, 0);
+  if (poolBotBody.children[0]) poolBotBody.children[0].rotation.z = -b.pitch;   // muso in su quando sale
+}
+
+/* ---------- piscina: pompa di filtrazione ---------- */
+let poolOn = false, poolLinked = false;
+function setPool(on) { poolOn = !!on; devices.pool.set(poolOn); }
+function togglePool() {
+  if (poolLinked) parent.postMessage({ type: 'lumina3d-action', action: 'pool' }, '*');
+  setPool(!poolOn); F.pool.on.value = poolOn ? 1 : 0;
+}
+
+/* ---------- nomi delle stanze ---------- */
+function renameRooms(names) {
+  for (const r of rooms) {
+    if (!r.base) r.base = r.name;   // già tradotto
+    const name = (names && names[r.id]) || r.base;
+    r.renamed = name !== r.base;
+    if (name === r.name) continue;
+    r.name = name; r.tag.userData.title = name; r.tag.userData.value = null; setTag(r.tag, roomValue(r));
+    const btn = bar.querySelector('button[data-room="' + r.id + '"]'); if (btn) btn.textContent = name;
+  }
+}
+
+/* ---------- telecamere ---------- */
+const EMBED_MODE = /[?&]embed=1/.test(location.search);
+let camList = [];
+const camButtons = cams.map((g, i) => device('cam' + i, 'camera', outside, g.position.x, g.position.y + .45, g.position.z + (g.position.z > 0 ? .35 : -.35), .36, () => openCamera(i)));
+const camHome = cams.map(g => ({ p: g.position.clone(), r: g.rotation.y }));
+function setCameras(list) {
+  camList = list.slice(0, cams.length);
+  const used = {};
+  let outdoor = 0;
+  cams.forEach((g, i) => {
+    const c = camList[i], button = camButtons[i].sprite;
+    g.visible = button.visible = !!c;
+    if (!c) return;
+    const room = rooms.find(r => r.id === c.room);
+    const n = used[c.room] = (used[c.room] || 0) + 1, side = n % 2 ? 1 : -1;
+    if (room) {                      // in alto, in un angolo della stanza
+      room.group.add(g); room.group.add(button);
+      g.position.set(side * (room.w / 2 - .3), H - .55, -room.d / 2 + .3 + Math.floor((n - 1) / 2) * .7);
+      g.rotation.y = -side * .7;
+    } else {
+      outside.add(g); outside.add(button);
+      if (c.room === 'garage') { g.position.set(side > 0 ? 9.2 : 5.5, 2.3, -2.1); g.rotation.y = -side * .6; }
+      else if (c.room === 'lavanderia') { g.position.set(side > 0 ? 16.3 : 10, 2.55, -2); g.rotation.y = -side * .6; }
+      else { const home = camHome[outdoor++]; g.position.copy(home.p); g.rotation.y = home.r; }
+    }
+    const front = room ? .35 : (g.position.z > 0 ? .35 : -.35);
+    button.position.set(g.position.x - (room || c.room !== 'esterno' ? Math.sign(g.position.x) * .1 : 0), g.position.y + (room ? -.45 : .45), g.position.z + front);
+  });
+}
+/* finestrella olografica con il video; un tocco e va a tutto schermo */
+const holoCss = document.createElement('style');
+holoCss.textContent = '#holo{position:fixed;left:0;top:0;width:170px;z-index:30;border:1.5px solid #29d9f0;border-radius:12px;background:#04132acc;box-shadow:0 0 22px #1fa8ff88,inset 0 0 18px #1fa8ff44;overflow:hidden;transform:perspective(700px) rotateY(-9deg);transform-origin:center bottom;display:none}' +
+  '#holo.open{display:block}#holo header{display:flex;justify-content:space-between;align-items:center;padding:5px 10px;font-size:12px;font-weight:700;color:#e8fbff;text-shadow:0 0 6px #27d6ff}' +
+  '#holo button{padding:2px 8px;font-size:12px}#holo .v{position:relative;aspect-ratio:16/9;background:#021020;cursor:pointer}#holo img{width:100%;height:100%;object-fit:contain;display:block;filter:saturate(.85) brightness(1.05)}' +
+  '#holo .v::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#27d6ff14 0 1px,transparent 1px 4px)}' +
+  '#holo.full{left:0!important;top:0!important;right:0;bottom:0;width:auto;transform:none;border-radius:0;background:#000}#holo.full .v{aspect-ratio:auto;height:calc(100% - 32px)}#holo.full .v::after{display:none}';
+document.head.appendChild(holoCss);
+const holo = document.createElement('div');
+holo.id = 'holo';
+holo.innerHTML = '<header><span></span><button type="button">✕</button></header><div class="v"><img alt=""></div>';
+document.body.appendChild(holo);
+const holoImg = holo.querySelector('img');
+let holoCam = -1, holoStill = 0;
+function closeCamera() {
+  holoCam = -1; clearInterval(holoStill); holoImg.removeAttribute('src'); holo.classList.remove('open', 'full');
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+let lastCamPos = '';
+function placeHolo() {
+  if (holoCam < 0 || holo.classList.contains('full')) return;
+  const sprite = camButtons[holoCam].sprite;
+  const p = sprite.getWorldPosition(new THREE.Vector3()).project(camera);
+  const x = Math.round((p.x + 1) / 2 * innerWidth), y = Math.round((1 - p.y) / 2 * innerHeight);
+  if (EMBED_MODE) {
+    const key = x + ',' + y;
+    if (key !== lastCamPos) { lastCamPos = key; parent.postMessage({ type: 'lumina3d-campos', x, y }, '*'); }
+    return;
+  }
+  const w = holo.offsetWidth, h = holo.offsetHeight;
+  holo.style.left = Math.max(4, Math.min(innerWidth - w - 4, x - w / 2)) + 'px';
+  holo.style.top = Math.max(4, Math.min(innerHeight - h - 4, y - h - 18)) + 'px';
+}
+addEventListener('message', e => { if (e.data && e.data.type === 'lumina3d-camera-closed') holoCam = -1; });
+function openCamera(i) {
+  const c = camList[i];
+  if (!c) return;
+  if (EMBED_MODE) {
+    const same = holoCam === i;
+    holoCam = same ? -1 : i; lastCamPos = '';
+    parent.postMessage({ type: 'lumina3d-action', action: same ? 'camera-close' : 'camera', index: i }, '*');
+    return;
+  }
+  if (holoCam === i) { closeCamera(); return; }
+  clearInterval(holoStill);
+  holoCam = i;
+  holo.querySelector('span').textContent = c.name;
+  holo.classList.add('open');
+  const demo = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#03182e"/><g fill="none" stroke="#27d6ff" opacity=".6"><circle cx="160" cy="82" r="34"/><circle cx="160" cy="82" r="14"/></g><text x="160" y="146" fill="#bfeaff" font-family="Segoe UI" font-size="15" text-anchor="middle">video di esempio</text></svg>');
+  // prima il video in diretta; se la telecamera non lo offre, un fotogramma ogni 2 secondi
+  holoImg.onerror = () => {
+    holoImg.onerror = null;
+    if (!camList[i] || !camList[i].still) return;
+    const shot = () => { if (camList[i]) holoImg.src = camList[i].still + (camList[i].still.includes('?') ? '&' : '?') + 't=' + Date.now(); };
+    shot(); holoStill = setInterval(shot, 2000);
+  };
+  holoImg.src = c.stream || c.still || demo;
+}
+holo.querySelector('button').onclick = closeCamera;
+holo.querySelector('.v').onclick = () => {
+  const full = !holo.classList.contains('full');
+  holo.classList.toggle('full', full);
+  if (full && holo.requestFullscreen) holo.requestFullscreen().catch(() => {});
+  else if (!full && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+};
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) holo.classList.remove('full'); });
+
+tag(outside, 'Consumo casa', '2,1 kW', 2.85, 2.9, 4.2).scale.setScalar(1.3);
+
+/* ---------- la parete tecnica ---------- */
+{
+  const back = new THREE.Mesh(new THREE.BoxGeometry(6.7, 3, .08), new THREE.MeshBasicMaterial({ color: 0x04182c, transparent: true, opacity: .9 }));
+  back.position.set(13.15, 1.5, -2.25); back.userData.sign = true; outside.add(back);
+  back.add(new THREE.LineSegments(new THREE.EdgesGeometry(back.geometry), edgeMat(1.4)));
+  neon(outside, 6.8, .035, .035, 13.15, 3.0, -2.2);
+  neon(outside, 6.8, .035, .035, 13.15, 3.0, 2.95);
+  bx(outside, 6.9, .08, 5.35, 13.15, -.04, .35, .8);                          // pavimento
+  for (const x of [9.72, 16.55]) bx(outside, .05, 2.95, 5.2, x, 0, .35, .3);  // pareti in vetro
+  for (const x of [9.72, 16.55]) bx(outside, .14, 3, .14, x, 0, 2.95, 1);     // pilastri davanti
+  bx(outside, 6.95, .1, 5.35, 13.15, 3.0, .35, .35);                          // soffitto
+}
+
+for (const r of rooms) { r.tag.userData.isRoom = true; r.tag.userData.baseY = 1.3; r.tag.position.set(0, 1.3, 0); }
+
+/* ---------- lavanderia ---------- */
+const machineModels = {};
+tagByTitle['Inverter'].userData.face = [10.35, 2.55, 3.57];
+tagByTitle['Contatore'].userData.face = [15.93, 2.2, 3.46];
+tagByTitle['Contatore'].userData.faceSize = 2.3;
+tagByTitle['Inverter'].userData.faceSize = 1.85;
+// auto: percentuale sopra, potenza sotto, al centro del garage
+for (const [k, y, size] of [['Auto', 4.12, 1.05], ['Colonnina', 3.5, 1.6]]) { tagByTitle[k].userData.face = [7.35, y, .3]; tagByTitle[k].userData.faceSize = size; tagByTitle[k].userData.turn = true; }
+const laundryTag = tag(outside, 'Lavanderia', '21 °C', 13.5, 5.25, 1.8);
+const laundryGlow = lightGlow(outside, 6.7, 2.3, 5.1, 13.15, 3.05, .35);
+device('light_lavanderia', 'light', outside, 16.15, 3.75, 2.95, .45, () => pressLight('lavanderia'), on => laundryGlow.visible = on);
+const MX = { washer: 11.7, dryer: 13.5, dishwasher: 15.3 };
+const machines = {};
+for (const [id, title, x, value] of [['washer', 'Lavatrice', 11.7, '450 W'], ['dryer', 'Asciugatrice', 13.5, '0 W'], ['dishwasher', 'Lavastoviglie', 15.3, '0 W']]) {
+  // tre archi luminosi sull'oblò: girano quando la macchina è accesa
+  const drum = group(outside, x, 3.60, 2.25);
+  for (let i = 0; i < 3; i++) {
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(.19 - i * .04, .009, 8, 40, Math.PI * 1.1), new THREE.MeshBasicMaterial({ color: 0x8ff3ff, toneMapped: false }));
+    arc.rotation.z = i * 2.1; arc.userData.sign = true; drum.add(arc);
+  }
+  drum.visible = false;
+  const m = machines[id] = { drum, on: false, linked: false, tag: tag(outside, title, value, x, 1.35 + (id === 'dryer' ? .22 : id === 'dishwasher' ? .44 : 0), -1.2) };
+  m.tag.scale.setScalar(.55);
+  device(id, 'drum', outside, x, 3.27, 2.8, .5, () => {
+    if (m.linked) parent.postMessage({ type: 'lumina3d-action', action: id }, '*');
+    setPlug(id, !m.plug, m.power);
+    if (!m.linked) setMachine(id, m.plug);
+  });
+}
+for (const [k, x] of [["washer", 11.7], ["dryer", 13.5], ["dishwasher", 15.3]]) { machines[k].tag.userData.face = [x, 4.60, 2.2]; machines[k].tag.userData.faceSize = .85; }
+function setMachine(id, on) { const m = machines[id]; m.on = !!on; m.drum.visible = m.on; }
+function setPlug(id, plug, power) {
+  const m = machines[id]; m.plug = plug; m.power = power;
+  devices[id].set(!!plug);
+  setTag(m.tag, [plug == null ? '' : plug ? 'ON' : 'OFF', power || '\u2014'].filter(Boolean).join(' \u00b7 '));
+}
+let machineClock = 0;
+function animateMachines(dt) {
+  machineClock += dt;
+  for (const k in machines) {
+    const m = machines[k], body = machineModels[k], x = MX[k];
+    if (m.on) m.drum.children.forEach((a, i) => a.rotation.z -= dt * (7 - i));
+    // la macchina vibra mentre lavora
+    const shake = m.on ? 1 : 0;
+    if (body) { body.position.set(x + Math.sin(machineClock * 47) * .012 * shake, 3.05 + Math.abs(Math.sin(machineClock * 31)) * .008 * shake, 1.7); body.rotation.z = Math.sin(machineClock * 39) * .008 * shake; }
+    m.drum.position.x = MX[k] + Math.sin(machineClock * 47) * .012 * shake;
+  }
+}
+function setLaundry(l) {
+  if (!l) return;
+  const t = [l.temp, l.power].filter(Boolean).join(' · ');
+  laundryTag.userData.hidden = !t; if (t) setTag(laundryTag, t);
+  for (const id in machines) {
+    const x = l[id] || {}, m = machines[id];
+    m.linked = !!x.linked; m.tag.userData.hidden = false; setPlug(id, x.plug, x.power);
+    if (x.linked || x.power) setMachine(id, x.on);
+  }
+}
+
+/* ---------- arredo scelto dall'utente: "oggetto:posizione:rotazione" ---------- */
+const FURN = { divano: [{ w: 3 }, 0], letto: [{ d: 2.1 }, 0], cucina: [{ w: 2.75 }, 0], scrivania: [{ w: 2.1 }, 0], tv: [{ w: 2.5 }, 0], tavolo: [{ w: 1.8 }, 0], wc: [{ h: .85 }, 0], doccia: [{ h: 1.95 }, 0] };
+const PERSON = { uomo: [IMG.man, .285], donna: [IMG.woman, .275] };
+const furnCache = {};
+// lo schermo va sul davanti della parte alta del mobile TV
+function addScreen(r, turn) {
+  const base = turn.children[0];
+  const holder = new THREE.Group(); holder.add(base.clone()); holder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(holder), size = box.getSize(new THREE.Vector3());
+  let front = -1e9, left = 1e9, right = -1e9, low = 1e9;
+  const v = new THREE.Vector3(), cut = box.min.y + size.y * .55;
+  holder.traverse(o => {
+    if (!o.isMesh) return;
+    const p = o.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+      if (v.y < cut) continue;
+      front = Math.max(front, v.z); left = Math.min(left, v.x); right = Math.max(right, v.x); low = Math.min(low, v.y);
+    }
+  });
+  const w = (right - left) * .92, h = Math.min(w * 9 / 16, (box.max.y - low) * .9);
+  const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, toneMapped: false, fog: false }));
+  screen.position.set((left + right) / 2, box.max.y - h / 2 - (box.max.y - low) * .05, front + .02);
+  screen.userData.sign = true; screen.userData.tvRoom = r.id; screen.renderOrder = 6;
+  turn.add(screen);
+  r.tvScreen = { mesh: screen, c, map, key: '' };
+  drawTv(r);
+}
+function drawTv(r) {
+  const s = r.tvScreen;
+  if (!s) return;
+  const t = r.tvInfo || { state: 'off' };
+  const key = [t.state, t.title, t.picture].join('|');
+  if (key === s.key) return;
+  s.key = key;
+  const g = s.c.getContext('2d');
+  const paint = image => {
+    if (s.key !== key) return;
+    const on = !['off', 'standby', 'unavailable', 'unknown'].includes(t.state);
+    g.fillStyle = on ? '#06274a' : '#01060d'; g.fillRect(0, 0, 320, 180);
+    if (image && on) { const k = Math.max(320 / image.width, 180 / image.height); g.drawImage(image, (320 - image.width * k) / 2, (180 - image.height * k) / 2, image.width * k, image.height * k); }
+    if (on) {
+      g.fillStyle = 'rgba(2,10,22,.72)'; g.fillRect(0, 138, 320, 42);
+      g.fillStyle = '#ffffff'; g.font = '700 18px Segoe UI'; g.textAlign = 'left';
+      g.fillText((t.state === 'playing' ? '\u25B6  ' : t.state === 'paused' ? '\u275A\u275A  ' : '') + (t.title || t.name || ''), 10, 165, 300);
+    } else { g.strokeStyle = '#1b6f99'; g.lineWidth = 3; g.beginPath(); g.arc(160, 90, 18, -1.1, 4.25); g.moveTo(160, 62); g.lineTo(160, 88); g.stroke(); }
+    s.map.needsUpdate = true;
+  };
+  paint(null);
+  if (t.picture) { const img = new Image(); img.onload = () => paint(img); img.src = t.picture; }
+}
+function setTvs(map) { for (const r of rooms) { r.tvInfo = map[r.id] || null; drawTv(r); } }
+async function setFurniture(map) {
+  for (const r of rooms) {
+    const list = (map && map[r.id]) || [], key = JSON.stringify(list);
+    if (key === (r.furnKey || '[]')) continue;
+    r.furnKey = key;
+    r.furn = r.furn || group(r.group, 0, .08, 0);
+    r.furn.clear();
+    r.tvScreen = null;
+    for (const item of list.slice(0, 12)) {
+      const [name, spot = 'fondo', rot = '0'] = String(item).split(':');
+      let obj, w = .7, d = .5;
+      if (PERSON[name]) {
+        const [url, ratio] = PERSON[name];
+        const tex = loader.load(url); tex.colorSpace = THREE.SRGBColorSpace;
+        obj = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: .05, fog: false, toneMapped: false, color: 0x9fdcff }));
+        obj.center.set(.5, 0); obj.scale.set(1.75 * ratio, 1.75, 1);
+      } else if (FURN[name]) {
+        furnCache[name] = furnCache[name] || model(name, FURN[name][0], { ry: FURN[name][1] });
+        const base = (await furnCache[name]).clone();
+        if (r.furnKey !== key) return;   // nel frattempo la scelta è cambiata
+        const turn = new THREE.Group(); turn.add(base); turn.rotation.y = Number(rot) * Math.PI / 180;
+        const size = new THREE.Box3().setFromObject(turn).getSize(new THREE.Vector3());
+        const fit = Math.min(1, (r.w - .3) / size.x, (r.d - .3) / size.z);
+        obj = new THREE.Group(); obj.add(turn); obj.scale.setScalar(fit); w = size.x * fit; d = size.z * fit;
+      } else continue;
+      const mx = Math.max(0, r.w / 2 - w / 2 - .15), mz = Math.max(0, r.d / 2 - d / 2 - .15);
+      obj.position.set(spot.endsWith('sx') ? -mx : spot.endsWith('dx') ? mx : 0, 0, spot.startsWith('fondo') ? -mz : spot.startsWith('davanti') ? mz : 0);
+      if (name === 'tv') addScreen(r, obj.children[0]);
+      r.furn.add(obj);
+    }
+  }
+  lightUp();
+}
+
+// unisce le parti ferme con lo stesso materiale: molti meno oggetti da disegnare
+function mergeStatic() {
+  const skip = new Set([car, rotor, door, mower]);
+  for (const r of rooms) { for (const o of r.side) skip.add(o); skip.add(r.hit); }
+  const groups = [];
+  (function walk(g) { if (skip.has(g)) return; if (g.isGroup || g.isScene) groups.push(g); for (const c of g.children) if (c.isGroup) walk(c); })(scene);
+  const plain = m => m && !Array.isArray(m) && m.visible !== false && !m.map && (m.isShaderMaterial || m.isMeshBasicMaterial || m.isLineBasicMaterial);
+  for (const g of groups) {
+    const buckets = new Map();
+    const take = (o, matrix, owner) => {
+      const k = o.material.uuid + (o.isMesh ? 'm' : 'l');
+      if (!buckets.has(k)) buckets.set(k, { material: o.material, mesh: !!o.isMesh, items: [] });
+      buckets.get(k).items.push({ o, matrix, owner });
+    };
+    for (const o of g.children) {
+      if (skip.has(o) || !o.visible || o.renderOrder || o.userData.sign || o.userData.glowKind !== undefined || o.layers.mask !== 1) continue;
+      if (!(o.isMesh || o.isLineSegments) || !plain(o.material)) continue;
+      if (o.children.some(c => !c.isLineSegments || c.children.length || !plain(c.material))) continue;
+      o.updateMatrix();
+      take(o, o.matrix.clone());
+      for (const c of o.children) { c.updateMatrix(); take(c, o.matrix.clone().multiply(c.matrix), o); }
+    }
+    const gone = new Set();
+    for (const b of buckets.values()) {
+      const geos = b.items.map(({ o, matrix }) => {
+        const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        for (const name in geo.attributes) if (name !== 'position' && !(b.mesh && name === 'normal')) geo.deleteAttribute(name);
+        geo.morphAttributes = {};
+        return geo.applyMatrix4(matrix);
+      });
+      const merged = mergeGeometries(geos, false);
+      if (!merged) continue;
+      g.add(b.mesh ? new THREE.Mesh(merged, b.material) : new THREE.LineSegments(merged, b.material));
+      for (const { o, owner } of b.items) gone.add(owner || o);
+    }
+    for (const o of gone) g.remove(o);
+  }
+}
+// mentre ruoti disegno meno pixel e senza bagliore; da fermo torna la qualità piena
+let moving = false, stillTimer = 0;
+controls.addEventListener('start', () => {
+  clearTimeout(stillTimer);
+  if (!moving) { moving = true; renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY[quality].px * .6)); scene.traverse(o => { if (o.userData.glowKind === 0 || o.userData.glowKind === 3) o.visible = false; }); }
+});
+controls.addEventListener('end', () => {
+  clearTimeout(stillTimer);
+  stillTimer = setTimeout(() => { moving = false; renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY[quality].px)); scene.traverse(o => { if (o.userData.glowKind === 0 || o.userData.glowKind === 3) o.visible = QUALITY[quality].halo; }); }, 350);
+});
+
+{
+  const front = new THREE.Mesh(new THREE.BoxGeometry(6.85, 3, .08), new THREE.MeshBasicMaterial({ color: 0x04182c, transparent: true, opacity: .93 }));
+  front.position.set(13.15, 1.5, 2.9); front.userData.sign = true; outside.add(front);
+  front.add(new THREE.LineSegments(new THREE.EdgesGeometry(front.geometry), edgeMat(1.4)));
+}
+
+{                                   // la stanza lavanderia, sopra la parete tecnica
+  bx(outside, 6.9, .1, 5.35, 13.15, 2.95, .35, .8);
+  bx(outside, 6.8, 2.2, .06, 13.15, 3.05, -2.25, .4);
+  for (const x of [9.75, 16.55]) bx(outside, .05, 2.2, 5.2, x, 3.05, .35, .3);
+  for (const x of [9.75, 16.55]) bx(outside, .12, 2.2, .12, x, 3.05, 2.95, 1);
+  bx(outside, 6.95, .1, 5.35, 13.15, 5.25, .35, .45);
+  neon(outside, 6.9, .035, .035, 13.15, 5.35, 3.0);
+}
+
+/* ---------- fumo: stanza rossa che lampeggia ---------- */
+const smokes = {};
+function smokeGlow(parentGroup, w, h, d, x, y, z) {
+  const g = group(parentGroup, x, y, z), mats = [];
+  const add = (geo, op, py, rx = 0) => { const mat = new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }); mat.userData.base = op; mats.push(mat); const m = new THREE.Mesh(geo, mat); m.position.y = py; m.rotation.x = rx; m.userData.sign = true; m.renderOrder = 5; g.add(m); };
+  add(new THREE.BoxGeometry(w - .12, h, d - .12), .16, h / 2 + .06);
+  add(new THREE.PlaneGeometry(w - .12, d - .12), .4, .1, -Math.PI / 2);
+  g.visible = false; g.userData.mats = mats; return g;
+}
+function smokeModel(parentGroup, x, y, z) {
+  const g = group(parentGroup, x, y, z);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x9fefff, transparent: true, opacity: .92, toneMapped: false });
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(.3, .34, .1, 28), mat));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(.22, .02, 8, 28), mat); ring.rotation.x = Math.PI / 2; ring.position.y = -.06; g.add(ring);
+  for (let i = 0; i < 3; i++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(.2, .012, .035), mat); sl.rotation.y = i * Math.PI / 3; sl.position.y = -.055; g.add(sl); }
+  const led = new THREE.Mesh(new THREE.SphereGeometry(.04, 10, 8), new THREE.MeshBasicMaterial({ color: 0x35ff9a, toneMapped: false })); led.position.set(.2, -.06, 0); g.add(led);
+  g.userData.led = led; g.userData.mat = mat; return g;
+}
+function addSmoke(id, parentGroup, w, h, d, x, y, z, iconY, tagObj) {
+  const glow = smokeGlow(parentGroup, w, h, d, x, y, z);
+  const icon = device('smoke_' + id, 'alarm', parentGroup, x, iconY, z, .6, () => {});
+  icon.sprite.visible = false;
+  smokes[id] = { glow, icon, model: smokeModel(parentGroup, x, y + h - .05, z), on: false, tag: tagObj };
+}
+for (const r of rooms) addSmoke(r.id, r.group, r.w, H - .35, r.d, 0, 0, 0, 1.55, r.tag);
+addSmoke('garage', outside, 4.3, 2.4, 5.3, 7.35, 0, .3, 2.1, null);
+addSmoke('lavanderia', outside, 6.7, 2.3, 5.1, 13.15, 3.05, .35, 3.05 + 1.6, laundryTag);
+function setSmokes(map) {
+  for (const id in smokes) {
+    const on = !!(map && map[id]), s2 = smokes[id];
+    s2.model.visible = !!map && id in map;   // si vede solo dove hai scelto un sensore
+    if (on === s2.on) continue;
+    s2.on = on; s2.glow.visible = on; s2.icon.sprite.visible = on;
+    const room = rooms.find(r => r.id === id);
+    if (room) { room.smoke = on; if (on) ALARM.add(room.name); else ALARM.delete(room.name); room.tag.userData.value = null; setTag(room.tag, roomValue(room)); }
+    else if (s2.tag) { const title = s2.tag.userData.title; if (on) ALARM.add(title); else ALARM.delete(title); const v = s2.tag.userData.value; s2.tag.userData.value = null; setTag(s2.tag, v); }
+  }
+}
+function animateSmoke(time) {
+  const k = .6 + .4 * Math.sin(time * 7);
+  for (const id in smokes) {
+    const s = smokes[id], led = s.model.userData.led;
+    if (s.on) for (const m of s.glow.userData.mats) m.opacity = m.userData.base * (.5 + k);
+    led.material.color.setHex(s.on ? 0xff2a1a : 0x35ff9a);
+    led.visible = s.on ? Math.sin(time * 14) > 0 : Math.sin(time * 2.2) > .9;
+    s.model.userData.mat.color.setHex(s.on ? 0xff8a7a : 0x9fefff);
+  }
+}
+
+/* ---------- navigazione ---------- */
+const info = document.getElementById('info');
+const bar = document.getElementById('bar');
+let current = null, textsOn = true, effects = true, tween = null, roofOff = false;
+const fly = (pos, target) => { tween = { t: 0, p0: camera.position.clone(), p1: pos, q0: controls.target.clone(), q1: target }; };
+function refresh() {
+  for (const r of rooms) {
+    // in una stanza il piano di sopra e la facciata spariscono
+    r.group.visible = !current || r.floor === current.floor;
+    r.side.forEach(s => s.visible = !current || r === current);
+    r.tag.visible = textsOn && (!current || r === current);
+  }
+  shell.visible = !current;
+  roof.visible = !current && !roofOff;
+  outside.visible = !current;
+  for (const t of tags) if (!rooms.some(r => r.tag === t)) t.visible = textsOn && !current;
+  pvTag.visible = textsOn && !current && !roofOff;
+  mowerSign.visible = false;
+  for (const k of ['garage', 'mower', 'pool', 'poolbot', 'light_garage']) if (devices[k]) devices[k].sprite.visible = !current && !/showcase=1/.test(location.search);
+  info.innerHTML = current
+    ? '<h1>' + current.name + '</h1>' + current.text + '<br>' + T('Temperatura') + ': <b>' + current.temp + '</b><br>' + T('Consumo') + ': <b>' + current.power + '</b>'
+    : '<h1>' + T('Casa') + '</h1>' + T('Trascina per ruotare, rotella o due dita per lo zoom.<br>Tocca la casa o un pulsante per entrare.');
+  bar.querySelectorAll('button[data-room]').forEach(b => b.classList.toggle('on', current ? b.dataset.room === current.id : b.dataset.room === ''));
+}
+function goHome() {
+  current = null;
+  const target = V(5.2, 1.2, 1.2), dir = V(.3, .5, .81).normalize();
+  // distanza minima che fa stare nello schermo gli angoli del terreno e del tetto
+  const probe = camera.clone(), corners = [];
+  for (const x of [-6.8, 17.2]) for (const z of [-11.7, 12]) corners.push(V(x, 0, z));
+  for (const x of [-5.3, 16.6]) for (const z of [-3.3, 3.3]) corners.push(V(x, 7.4, z));
+  let d = 12;
+  for (; d < 90; d += .5) {
+    probe.position.copy(target).addScaledVector(dir, d); probe.lookAt(target); probe.updateMatrixWorld(); probe.updateProjectionMatrix();
+    if (corners.every(c => { const p = c.clone().project(probe); return Math.abs(p.x) <= 1.02 && p.y <= .96 && p.y >= -.86; })) break;
+  }
+  fly(target.clone().addScaledVector(dir, d), target);
+  refresh();
+}
+function enter(r) {
+  current = r;
+  const y = r.floor * H, k = Math.max(1, 1.2 / camera.aspect), s = Math.max(r.w, r.d);
+  fly(V(r.x + s * .45 * k, y + s * 1.25 * k, r.z + s * 1.35 * k), V(r.x, y + .6, r.z));
+  refresh();
+}
+function step(n) {
+  const i = current ? rooms.indexOf(current) : (n > 0 ? -1 : 0);
+  enter(rooms[(i + n + rooms.length) % rooms.length]);
+}
+function button(label, onClick, room) {
+  const b = document.createElement('button');
+  b.textContent = T(label);
+  if (room !== undefined) b.dataset.room = room;
+  b.onclick = onClick; bar.appendChild(b); return b;
+}
+button('HOME', () => { bar.classList.toggle('open'); goHome(); }, '').classList.add('home');
+button('◀', () => step(-1));
+rooms.forEach(r => button(r.name, () => enter(r), r.id));
+button('▶', () => step(1));
+const roofBtn = button('TETTO', () => { roofOff = !roofOff; roofBtn.classList.toggle('on', !roofOff); refresh(); });
+const textBtn = button('TEXT', () => { textsOn = !textsOn; textBtn.classList.toggle('on', textsOn); refresh(); });
+const fxBtn = button('EFFETTI', () => { effects = !effects; fxBtn.classList.toggle('on', effects); sun.castShadow = effects; });
+for (const b of [roofBtn, textBtn, fxBtn]) b.classList.add('on');
+function viewCar() { current = null; refresh(); fly(V(10.6, 2.9, 7.6), V(7.2, .75, .6)); }
+button('AUTO', viewCar);
+if (!/[?&]embed=1/.test(location.search)) button('MODELLO', () => { setCar(CAR_IDS[(CAR_IDS.indexOf(carChoice) + 1) % CAR_IDS.length]); viewCar(); });
+let btnsOn = true;
+const btnsBtn = button('PULSANTI', () => { btnsOn = !btnsOn; btnsBtn.classList.toggle('on', btnsOn); for (const d of hot) d.sprite.material.visible = btnsOn; });
+btnsBtn.classList.add('on');
+const mowerBtn = button('ROBOT', () => toggleMower());
+button('BATTERIE', () => viewTech());
+button('PISCINA', () => viewPool());
+function viewPool() { current = null; refresh(); fly(V(-2, 5.2, 13), V(-2, .3, 6.4)); }
+const garageBtn = button('GARAGE', () => toggleGarage());
+setDoorSign('CHIUSO');
+const pumpBtn = button('POMPA', () => { pumpOn = !pumpOn; pumpBtn.classList.toggle('on', pumpOn); });
+pumpBtn.classList.add('on');
+function viewPump() { current = null; refresh(); fly(V(-2.4, 2.4, 8.6), V(-4.05, 1.4, 3.4)); }
+function viewTech() { current = null; refresh(); fly(V(13.2, 4.2, 14.5), V(13.2, 2.4, 2.4)); }
+if (location.hash === '#aperto') { doorOpen = doorTarget = garageWant = carOut = 1; placeDoor(); setDoorSign('APERTO'); fly(V(11.5, 3.4, 11), V(7.2, 1.2, 1)); camera.position.copy(tween.p1); controls.target.copy(tween.q1); tween = null; }
+if (location.hash === '#chiuso') { fly(V(11.5, 3.4, 11), V(7.2, 1.2, 1)); camera.position.copy(tween.p1); controls.target.copy(tween.q1); tween = null; }
+if (location.hash === '#giardino') { fly(V(-14, 7, 15), V(-8, 0, 3)); camera.position.copy(tween.p1); controls.target.copy(tween.q1); tween = null; }
+loadAll();
+
+const ray = new THREE.Raycaster();
+let down = null;
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; tween = null; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
+  const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+  ray.layers.set(1);
+  const pressed = ray.intersectObjects(hot.map(d => d.sprite).filter(shown), false)[0];
+  ray.layers.set(0);
+  if (pressed && btnsOn) { hot.find(d => d.sprite === pressed.object).press(); return; }
+  const tvs = rooms.map(r => r.tvScreen && r.tvScreen.mesh).filter(m => m && shown(m));
+  const tvHit = current && ray.intersectObjects(tvs, false)[0];
+  if (tvHit) { parent.postMessage({ type: 'lumina3d-action', action: 'tv', room: tvHit.object.userData.tvRoom }, '*'); return; }
+  if (!current && ray.intersectObjects([...panels, car], true).some(h => h.object.isMesh)) { toggleGarage(); return; }
+  if (!current && ray.intersectObject(mower, true).some(h => h.object.isMesh)) { toggleMower(); return; }
+  const hits = ray.intersectObjects(rooms.filter(r => r.group.visible).map(r => r.hit), false);
+  const other = hits.find(h => h.object.userData.room !== current);
+  if (other) enter(other.object.userData.room);
+});
+addEventListener('keydown', e => { if (e.key === 'Escape') goHome(); if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+addEventListener('resize', () => { clearTimeout(window.refit); window.refit = setTimeout(() => { if (!current) goHome(); }, 250); });
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
+});
+
+camera.position.set(30, 28, 48);
+goHome();
+const start = rooms.find(r => r.id === location.hash.slice(1));
+if (start) enter(start);
+if (location.hash === '#auto') viewCar();
+if (location.hash === '#pompa') viewPump();
+if (location.hash === '#lato') fly(V(-26, 13, -6), V(-.2, 1.2, 0));
+if (location.hash === '#aperto' || location.hash === '#chiuso') fly(V(11.5, 3.6, 11.5), V(7.2, 1.2, 1));
+if (location.hash === '#giardino') fly(V(-15, 8, 15), V(-8, 0, 3));
+if (location.hash === '#robot') fly(V(-7, 3.2, 11), V(-8.5, 0, 5.9));
+if (location.hash === '#tecnica') viewTech();
+if (location.hash === '#piscina') viewPool();
+if (location.hash === '#fumo') { setSmokes({ cucina: true }); }
+if (tween) { camera.position.copy(tween.p1); controls.target.copy(tween.q1); tween = null; }
+const clock = new THREE.Clock();
+let time = 0;
+/* ---------- qualità: pixel, immagini al secondo, bagliore ---------- */
+const small = innerWidth < 800;
+const QUALITY = {
+  alta: { px: 2, ms: 0, bloom: true, halo: true },
+  media: { px: small ? 1.25 : 1.5, ms: 31, bloom: true, halo: true },
+  bassa: { px: small ? .85 : 1, ms: 40, bloom: false, halo: false },
+};
+let quality = 'media';
+{
+  // vale la scelta fatta col tasto su questo dispositivo, finché non cambia quella della card
+  const base = new URLSearchParams(location.search).get('q') || 'media';
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('lumina3d_quality') || 'null'); } catch (e) {}
+  quality = saved && saved.base === base && QUALITY[saved.q] ? saved.q : QUALITY[base] ? base : 'media';
+  const qBtn = button('Qualità: ' + quality, () => {
+    quality = { alta: 'media', media: 'bassa', bassa: 'alta' }[quality];
+    try { localStorage.setItem('lumina3d_quality', JSON.stringify({ q: quality, base })); } catch (e) {}
+    applyQuality();
+  });
+  function applyQuality() {
+    const q = QUALITY[quality], pr = Math.min(devicePixelRatio, q.px);
+    renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight);
+    composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight);
+    scene.traverse(o => { if (o.userData.glowKind === 0 || o.userData.glowKind === 3) o.visible = q.halo; });
+    qBtn.textContent = T('Qualità: ' + quality);
+  }
+  applyQuality();
+}
+{
+  const bloom = composer.passes[1];
+  const STYLES = [
+    ['Attuale', { b: [.22, .35, .3], exp: 1, edge: 1, deco: true, fog: true, bg: 0x06101f }],
+    ['Pulito', { b: null, exp: 1, edge: .7, deco: false, fog: false, bg: 0x040b16 }],
+    ['Morbido', { b: [.14, .6, .45], exp: .95, edge: .6, deco: true, fog: true, bg: 0x06101f }],
+    ['Nitido', { b: null, exp: 1.15, edge: 1.8, deco: false, fog: false, bg: 0x02060d }],
+    ['Brillante', { b: [.5, .45, .22], exp: 1.05, edge: 1.1, deco: true, fog: true, bg: 0x06101f }],
+    ['Minimale', { b: [.1, .2, .6], exp: .9, edge: .35, deco: false, fog: false, bg: 0x000205 }],
+  ];
+  let n = 0;
+  try { n = Number(localStorage.getItem('lumina3d_style')) || 0; } catch (e) {}
+  if (!STYLES[n]) n = 0;
+  const btn = button('Stile', () => { n = (n + 1) % STYLES.length; apply(); try { localStorage.setItem('lumina3d_style', n); } catch (e) {} });
+  function apply() {
+    const [name, st] = STYLES[n];
+    bloom.enabled = !!st.b; if (st.b) [bloom.strength, bloom.radius, bloom.threshold] = st.b;
+    renderer.toneMappingExposure = st.exp; scene.background.setHex(st.bg);
+    scene.userData.noFog = !st.fog;
+    scene.traverse(o => {
+      const m = o.material;
+      if (o.isPoints || o.type === 'GridHelper' || (m && m.map && typeof hex !== 'undefined' && m.map.image === hex.image)) o.visible = st.deco;
+      else if (o.isLineSegments && m) { m.userData.base ??= m.opacity; m.opacity = Math.min(1, m.userData.base * st.edge); }
+    });
+    btn.textContent = 'Stile ' + (n + 1) + ': ' + name;
+  }
+  setTimeout(apply, 100); setTimeout(apply, 4000); setTimeout(apply, 12000);   // anche sui modelli caricati dopo
+}
+let onScreen = true, lastFrame = 0;
+new IntersectionObserver(e => { onScreen = e[e.length - 1].isIntersecting; }).observe(renderer.domElement);
+renderer.setAnimationLoop(now => {
+  if (document.hidden || !onScreen || now - lastFrame < (window.__l3dLow ? 100 : moving ? 0 : QUALITY[quality].ms)) return;
+  lastFrame = now;
+  const dt = Math.min(clock.getDelta(), .05);
+  time += dt;
+  holoTime.value = time;
+  holoFocus.value = camera.position.distanceTo(controls.target);
+  holoCenter.value.copy(controls.target);
+  holoDir.value.set(camera.position.x - controls.target.x, camera.position.z - controls.target.z).normalize();
+  holoAmt.value += ((current ? 0 : 1) - holoAmt.value) * Math.min(1, dt * 4);
+  layoutSigns();
+  const fit = THREE.MathUtils.clamp(camera.aspect * .95, .42, 1);
+  for (const d of hot) d.sprite.scale.setScalar(d.base * fit);
+  scene.fog.near = scene.userData.noFog ? 900 : holoFocus.value - 5; scene.fog.far = scene.userData.noFog ? 1000 : holoFocus.value + 20;
+  animateExtras(dt, time);
+  animateBatteries(time);
+  animateMachines(dt);
+  animateSmoke(time);
+  animatePool(dt, time);
+  placeHolo();
+  {
+    let low = -1;
+    // il punto più basso del terreno, da qualunque lato lo guardi
+    if (!current) for (const x of [-6.8, 5.2, 17.2]) for (const z of [-12, 0, 12]) { const p = V(x, 0, z).project(camera); if (p.z < 1) low = Math.max(low, (1 - p.y) / 2 * innerHeight); }
+    const max = innerHeight - bar.offsetHeight;
+    bar.style.bottom = 'auto'; bar.style.top = Math.max(0, Math.round(low < 0 ? max : Math.min(low - 4, max))) + 'px';
+  }
+  if (tween) {
+    tween.t = Math.min(1, tween.t + dt / 1.1);
+    const k = tween.t * tween.t * (3 - 2 * tween.t);
+    camera.position.lerpVectors(tween.p0, tween.p1, k);
+    controls.target.lerpVectors(tween.q0, tween.q1, k);
+    if (tween.t === 1) tween = null;
+  }
+  for (const f of flows) for (const d of f.dots) d.position.copy(f.curve.getPointAt((((time * f.speed + d.userData.offset) % 1) + 1) % 1));
+  if (pumpOn) rotor.rotation.z -= dt * 7;
+  water.offset.set(time * .025, time * .014);
+  controls.update();
+  flowOn.pompa.value = pumpOn ? 1 : 0;
+  if (effects && QUALITY[quality].bloom && !moving) composer.render(); else renderer.render(scene, camera);
+  drawSigns();
+  labels.render(scene, camera);
+});
+
+/* ---------- dati veri dalla card Lumina (postMessage) ---------- */
+const EMBED = document.documentElement.classList.contains('embed');
+const SIGN_KEYS = { home: 'Consumo casa', solar: 'Solare · 21 pannelli', inverter: 'Inverter', battery: 'Batteria', meter: 'Contatore', car: 'Auto', wallbox: 'Colonnina', pump: 'Pompa di calore', pool: 'Piscina', cameras: 'Telecamere' };
+let lastGarage = null;
+function applyData(d) {
+  if (!d) return;
+  const v = d.values || {};
+  for (const k in SIGN_KEYS) {
+    const o = tagByTitle[SIGN_KEYS[k]];
+    if (!o) continue;
+    if (v[k] === null) { o.userData.hidden = true; o.visible = false; continue; }   // non collegato: niente testo
+    o.userData.hidden = false;
+    if (v[k] !== undefined) setTag(o, String(v[k]));
+  }
+  const fl = d.flows || {};
+  for (const k in F) if (fl[k] !== undefined) {
+    const x = typeof fl[k] === 'object' ? fl[k] : { on: fl[k] };
+    if (k === 'pump') pumpOn = !!x.on; else F[k].on.value = x.on ? 1 : 0;
+    if (x.color) F[k].color(x.color === 'produce' ? LUX.produce : LUX.consume);
+    F[k].dir(x.reverse ? -1 : 1);
+  }
+  pumpBtn.classList.toggle('on', pumpOn);
+  for (const r of rooms) {
+    const x = (d.rooms || {})[r.id] || {};
+    r.temp = x.temp || ''; r.power = x.power || '';
+    setTag(r.tag, roomValue(r));
+  }
+  if (d.cameras) setCameras(d.cameras);
+  setLaundry(d.laundry);
+  if (d.tv) setTvs(d.tv);
+  if (d.furniture) setFurniture(d.furniture);
+  if (d.carModel) setCar(d.carModel);
+  if (d.mowerInfo) { mwCams = d.mowerInfo.cams | 0; mowerPanel = !!d.mowerInfo.panel; if (mowerPanel) setMowing(d.mowerInfo.on); const mt = tagByTitle['Robot giardino']; mt.userData.hidden = !d.mowerInfo.battery; if (d.mowerInfo.battery) setTag(mt, d.mowerInfo.battery); setMowerItems(d.mowerInfo.items, d.mowerInfo.cmds); }
+  if (d.poolbot) setBotData(d.poolbot);
+  if (d.smoke) setSmokes(d.smoke);
+  if (d.strings) setStrings(d.strings);
+  if (d.batteries) setBatteries(d.batteries);
+  renameRooms(d.names);
+  poolLinked = !!d.poolLinked;
+  if (poolLinked) setPool(d.poolPump);
+  const lights = d.lights || {};
+  linked = {};
+  for (const id in lights) if (devices['light_' + id]) { linked[id] = true; setLight(id, lights[id]); }
+  garageLinked = !!d.garageLinked;
+  if (d.garage && d.garage !== lastGarage) {
+    lastGarage = d.garage;
+    if (d.garage === 'open' || d.garage === 'opening') setGarage(true);
+    else if (d.garage === 'closed' || d.garage === 'closing') setGarage(false);
+    else setDoorSign(d.garage);
+  }
+  mowerLinked = !!d.mowerLinked;
+  if (mowerLinked) setMowing(d.mower);
+  refresh();
+}
+// i testi non collegati restano nascosti anche dopo refresh()
+const refreshBase = refresh;
+refresh = function () { refreshBase(); for (const t of tags) if (t.userData.hidden) t.visible = false; };
+if (!EMBED) {
+  setTimeout(() => setMowerItems([{ id: 'sensor.m_stato', domain: 'sensor', name: 'Mower Stato', value: 'in carica' }, { id: 'sensor.m_bat', domain: 'sensor', name: 'Mower Batteria', value: '78 %' }, { id: 'button.m_avvia', domain: 'button', name: 'Mower Avvia', value: '' }], [{ cmd: 'start', id: 'button.a' }, { cmd: 'home', id: 'button.d' }]), 600);
+  setTimeout(() => setBotItems([{ id: 'sensor.x_stato', domain: 'sensor', name: 'Yuka Stato', value: 'pronto' }, { id: 'sensor.x_bat', domain: 'sensor', name: 'Yuka Batteria', value: '82 %' }, { id: 'sensor.x_tempo', domain: 'sensor', name: 'Yuka Tempo pulizia', value: '45 min' }, { id: 'button.x_avvia', domain: 'button', name: 'Yuka Avvia', value: '' }, { id: 'button.x_stop', domain: 'button', name: 'Yuka Stop', value: '' }], [{ cmd: 'start', id: 'button.a' }, { cmd: 'pause', id: 'button.b' }, { cmd: 'stop', id: 'button.c' }, { cmd: 'home', id: 'button.d' }]), 600);
+  [[1, 'produce', false], [1, 'produce', false], [1, 'consume', true], [0, 'produce', false]].forEach(([on, color, rev], i) => { const f = F['bat' + (i + 1)]; f.on.value = on; f.color(color === 'produce' ? LUX.produce : LUX.consume); f.dir(rev ? -1 : 1); });
+  setFurniture({ soggiorno: ['divano:fondo-sx:0', 'tv:fondo-dx:0'], camera1: ['letto:fondo:0'], bagno: ['wc:fondo-dx:0', 'doccia:fondo-sx:0'], bagno2: ['wc:fondo-dx:0', 'doccia:fondo-sx:0'] });
+  setMachine('washer', true); setPlug('washer', true, '450 W'); setPlug('dryer', false, '0 W'); setPlug('dishwasher', false, '0 W');
+  rooms.find(r => r.id === 'soggiorno').tvInfo = { state: 'playing', title: 'Film di esempio' };
+  setCameras([{ name: 'Telecamera ingresso', room: 'esterno' }, { name: 'Telecamera garage', room: 'garage' }, { name: 'Telecamera soggiorno', room: 'soggiorno' }]);
+  setStrings([['S1', '3,5 kW'], ['S2', '2,9 kW']]);
+  setBatteries([{ soc: 76, power: '1,2 kW', mode: 1 }, { soc: 54, power: '800 W', mode: 1 }, { soc: 33, power: '600 W', mode: -1 }, { soc: 15, power: '0 W', mode: 0 }]);
+  F.grid.on.value = 1; F.grid.color(LUX.produce); F.meter.color(LUX.produce); F.meter.dir(-1);
+}
+if (EMBED) {
+  laundryTag.userData.hidden = true; for (const k in machines) setTag(machines[k].tag, '\u2014');
+  setCameras([]);
+  setBatteries([]);
+  // finché non arrivano i dati veri niente numeri di esempio
+  for (const k in SIGN_KEYS) setTag(tagByTitle[SIGN_KEYS[k]], '—');
+  for (const r of rooms) { r.temp = ''; r.power = ''; setTag(r.tag, roomValue(r)); }
+  for (const k in F) if (k !== 'pump') F[k].on.value = 0;
+  pumpOn = false;
+  refresh();
+}
+if (/[?&]showcase=1/.test(location.search)) {
+  for (const id of ['info', 'bar', 'note']) document.getElementById(id).style.display = 'none';
+  textsOn = false; refresh();
+  for (const d of hot) d.sprite.material.visible = false;
+  controls.autoRotate = true; controls.autoRotateSpeed = 2.2; controls.enableZoom = false;
+  tween = null; camera.position.set(19, 15, 27); controls.target.set(-.2, 1.6, 1);
+}
+addEventListener('message', e => { if (e.data && e.data.type === 'lumina3d-data') { window.__l3dLow = !!e.data.lowpower; applyData(e.data); } });
+addEventListener('message', e => { if (e.data && e.data.type === 'lumina3d-focus') { const r = rooms.find(x => x.id === e.data.room); if (r && current !== r) enter(r); } });
+if (parent !== window) parent.postMessage({ type: 'lumina3d-ready' }, '*');
+window.luminaReady = true;
+if (/[?&]misura=1/.test(location.search)) window.misura = () => { renderer.info.autoReset = false; renderer.info.reset(); renderer.render(scene, camera); const c = renderer.info.render.calls; renderer.info.autoReset = true; return c; };
+</script>
+</body>
+</html>
