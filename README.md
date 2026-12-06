@@ -1,85 +1,13 @@
 # Lumina Energy Card
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/custom-components/hacs)
-![Version](https://img.shields.io/badge/version-3.6.11-blue.svg)
+![Version](https://img.shields.io/badge/version-3.7.0-blue.svg)
 
 Repository: [https://github.com/Giorgio866/lumina-energy-card](https://github.com/Giorgio866/lumina-energy-card)
 
-> [!IMPORTANT]
-> ## Avviso HACS (17 ottobre 2026) — non più nello store predefinito
->
-> **Lumina Energy Card non è più disponibile nello store HACS predefinito.**
-> L'installazione e gli aggiornamenti restano pienamente supportati come **repository HACS Custom** (o installazione manuale).
->
-> ### Come installare / aggiornare ora
-> 1. Apri **HACS → Frontend** (o Lovelace / Dashboard)
-> 2. Menu **⋮ → Custom repositories**
-> 3. Aggiungi: `https://github.com/Giorgio866/lumina-energy-card`
-> 4. Categoria: **Dashboard** (Lovelace)
-> 5. Cerca **Lumina Energy Card** → Installa / Aggiorna
->
-> Oppure usa il badge qui sotto (aggiunge il repo come Custom repository nella tua istanza).
->
-> [![Apri il repository in HACS e installa Lumina Energy Card.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Giorgio866&repository=lumina-energy-card&category=plugin)
->
-> ### Perché è stata rimossa dallo store di default
-> Il 17 ottobre 2026 la card è stata rimossa dal catalogo predefinito HACS ([hacs/default#12095](https://github.com/hacs/default/pull/12095)), con motivazione riportata come *"owner request"*.
->
-> **Non è stata una richiesta dell'autore attuale (Giorgio866).** La rimozione segue segnalazioni di terze parti legate anche al modello PRO / licenza a pagamento (vedi [hacs/integration#5038](https://github.com/hacs/integration/issues/5038) e [hacs/integration#5502](https://github.com/hacs/integration/issues/5502)). Offrire funzionalità PRO a pagamento è una scelta legittima dell'autore; la card rimane open source e installabile.
->
-> ---
->
-> ### English — HACS notice (2026-10-17)
-> **Lumina Energy Card is no longer in the default HACS store.** Install/update via **HACS → Custom repositories** → add `https://github.com/Giorgio866/lumina-energy-card` (category **Dashboard**), or manually. Removal via [hacs/default#12095](https://github.com/hacs/default/pull/12095) was attributed as an "owner request"; **the current owner did not request it**. It followed third-party complaints about paid PRO licensing ([#5038](https://github.com/hacs/integration/issues/5038), [#5502](https://github.com/hacs/integration/issues/5502)). Custom install still works.
-
----
-
-## LuminaLux — discendente di Lumina
-
-**LuminaLux** è l'app Android nata dall'esperienza di Lumina Energy Card. Mostra l'impianto fotovoltaico con i flussi energetici in tempo reale, con dati da **LuxPower LuxCloud** e/o **Home Assistant**, e permette di disegnare i flussi sopra la foto della propria casa.
-
-**Scarica su Google Play:** https://play.google.com/store/apps/details?id=com.luminalux.app
-
-- Flussi animati tra fotovoltaico, inverter, casa, batteria, rete, auto elettrica e pompa di calore
-- Disegno dei flussi direttamente sulla foto della propria casa, con angolazione libera
-- Collegamento a LuxCloud e/o Home Assistant, anche con indirizzi diversi in casa e fuori
-- Prova gratuita di 7 giorni, poi abbonamento annuale
-
-<p align="center">
-  <img src="Images/luminalux/energia-tempo-reale.png" width="220" alt="LuminaLux: energia in tempo reale">
-  <img src="Images/luminalux/luxpower.png" width="220" alt="LuminaLux: inverter LuxPower">
-  <img src="Images/luminalux/home-assistant.png" width="220" alt="LuminaLux: Home Assistant">
-  <img src="Images/luminalux/flussi.png" width="220" alt="LuminaLux: flussi di energia">
-</p>
-
-### English
-
-**LuminaLux** is the Android app born from the experience with Lumina Energy Card. It shows the solar system with real-time energy flows, using data from **LuxPower LuxCloud** and/or **Home Assistant**, and lets you draw the flows directly on a photo of your home.
-
-**Get it on Google Play:** https://play.google.com/store/apps/details?id=com.luminalux.app
-
-- Animated flows between solar, inverter, home, battery, grid, EV and heat pump
-- Flow drawing directly on your house photo, with free angle
-- Connects to LuxCloud and/or Home Assistant, with different addresses at home and away
-- 7-day free trial, then annual subscription
-
----
-
-## License
-
-This project is licensed under the **PolyForm Noncommercial License 1.0.0** (`LICENSE`).
-Commercial use / resale requires a separate agreement (`COMMERCIAL-LICENSE.md`).
-
-**[Add as HACS Custom repository][install]** · Support: [![Donate](https://img.shields.io/badge/Donate-PayPal-blue.svg?style=for-the-badge&logo=paypal)](https://paypal.me/giorgiosalierno) · [![GitHub Sponsors](https://img.shields.io/badge/Sponsor-Giorgio866-pink?style=for-the-badge&logo=github-sponsors)](https://github.com/sponsors/Giorgio866)  
-*Send as donation; other payment methods will be refunded.*
-
-[install]: https://my.home-assistant.io/redirect/hacs_repository/?owner=Giorgio866&repository=lumina-energy-card&category=plugin
-
-![Lumina Energy Card](https://raw.githubusercontent.com/Giorgio866/lumina-energy-card/main/Images/screen.jpeg)
-
-*Lumina Energy Card – main view with energy flows, PV, battery, grid, and house*
-
----
+> [!TIP]
+> ## ✨ Novità 3.7.0 — Lumina Card 3D (PRO) / What's new: 3D holographic house
+> Ora puoi vedere **la tua casa in 3D**, con garage che si apre, robot piscina e tagliaerba in movimento, lavanderia e sensori fumo. Guarda la demo qui sotto e la guida completa subito dopo. / See the demo and full guide right below.
 
 ## 🏠 Lumina Card 3D (PRO) — la tua casa olografica in 3D
 
@@ -215,6 +143,83 @@ Energy sensors (PV, battery, grid, house load, EV, heat pump) are **the same as 
 
 ---
 
+---
+
+> [!IMPORTANT]
+> ## Avviso HACS (17 ottobre 2026) — non più nello store predefinito
+>
+> **Lumina Energy Card non è più disponibile nello store HACS predefinito.**
+> L'installazione e gli aggiornamenti restano pienamente supportati come **repository HACS Custom** (o installazione manuale).
+>
+> ### Come installare / aggiornare ora
+> 1. Apri **HACS → Frontend** (o Lovelace / Dashboard)
+> 2. Menu **⋮ → Custom repositories**
+> 3. Aggiungi: `https://github.com/Giorgio866/lumina-energy-card`
+> 4. Categoria: **Dashboard** (Lovelace)
+> 5. Cerca **Lumina Energy Card** → Installa / Aggiorna
+>
+> Oppure usa il badge qui sotto (aggiunge il repo come Custom repository nella tua istanza).
+>
+> [![Apri il repository in HACS e installa Lumina Energy Card.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Giorgio866&repository=lumina-energy-card&category=plugin)
+>
+> ### Perché è stata rimossa dallo store di default
+> Il 17 ottobre 2026 la card è stata rimossa dal catalogo predefinito HACS ([hacs/default#12095](https://github.com/hacs/default/pull/12095)), con motivazione riportata come *"owner request"*.
+>
+> **Non è stata una richiesta dell'autore attuale (Giorgio866).** La rimozione segue segnalazioni di terze parti legate anche al modello PRO / licenza a pagamento (vedi [hacs/integration#5038](https://github.com/hacs/integration/issues/5038) e [hacs/integration#5502](https://github.com/hacs/integration/issues/5502)). Offrire funzionalità PRO a pagamento è una scelta legittima dell'autore; la card rimane open source e installabile.
+>
+> ---
+>
+> ### English — HACS notice (2026-10-17)
+> **Lumina Energy Card is no longer in the default HACS store.** Install/update via **HACS → Custom repositories** → add `https://github.com/Giorgio866/lumina-energy-card` (category **Dashboard**), or manually. Removal via [hacs/default#12095](https://github.com/hacs/default/pull/12095) was attributed as an "owner request"; **the current owner did not request it**. It followed third-party complaints about paid PRO licensing ([#5038](https://github.com/hacs/integration/issues/5038), [#5502](https://github.com/hacs/integration/issues/5502)). Custom install still works.
+
+---
+
+## LuminaLux — discendente di Lumina
+
+**LuminaLux** è l'app Android nata dall'esperienza di Lumina Energy Card. Mostra l'impianto fotovoltaico con i flussi energetici in tempo reale, con dati da **LuxPower LuxCloud** e/o **Home Assistant**, e permette di disegnare i flussi sopra la foto della propria casa.
+
+**Scarica su Google Play:** https://play.google.com/store/apps/details?id=com.luminalux.app
+
+- Flussi animati tra fotovoltaico, inverter, casa, batteria, rete, auto elettrica e pompa di calore
+- Disegno dei flussi direttamente sulla foto della propria casa, con angolazione libera
+- Collegamento a LuxCloud e/o Home Assistant, anche con indirizzi diversi in casa e fuori
+- Prova gratuita di 7 giorni, poi abbonamento annuale
+
+<p align="center">
+  <img src="Images/luminalux/energia-tempo-reale.png" width="220" alt="LuminaLux: energia in tempo reale">
+  <img src="Images/luminalux/luxpower.png" width="220" alt="LuminaLux: inverter LuxPower">
+  <img src="Images/luminalux/home-assistant.png" width="220" alt="LuminaLux: Home Assistant">
+  <img src="Images/luminalux/flussi.png" width="220" alt="LuminaLux: flussi di energia">
+</p>
+
+### English
+
+**LuminaLux** is the Android app born from the experience with Lumina Energy Card. It shows the solar system with real-time energy flows, using data from **LuxPower LuxCloud** and/or **Home Assistant**, and lets you draw the flows directly on a photo of your home.
+
+**Get it on Google Play:** https://play.google.com/store/apps/details?id=com.luminalux.app
+
+- Animated flows between solar, inverter, home, battery, grid, EV and heat pump
+- Flow drawing directly on your house photo, with free angle
+- Connects to LuxCloud and/or Home Assistant, with different addresses at home and away
+- 7-day free trial, then annual subscription
+
+---
+
+## License
+
+This project is licensed under the **PolyForm Noncommercial License 1.0.0** (`LICENSE`).
+Commercial use / resale requires a separate agreement (`COMMERCIAL-LICENSE.md`).
+
+**[Add as HACS Custom repository][install]** · Support: [![Donate](https://img.shields.io/badge/Donate-PayPal-blue.svg?style=for-the-badge&logo=paypal)](https://paypal.me/giorgiosalierno) · [![GitHub Sponsors](https://img.shields.io/badge/Sponsor-Giorgio866-pink?style=for-the-badge&logo=github-sponsors)](https://github.com/sponsors/Giorgio866)  
+*Send as donation; other payment methods will be refunded.*
+
+[install]: https://my.home-assistant.io/redirect/hacs_repository/?owner=Giorgio866&repository=lumina-energy-card&category=plugin
+
+![Lumina Energy Card](https://raw.githubusercontent.com/Giorgio866/lumina-energy-card/main/Images/screen.jpeg)
+
+*Lumina Energy Card – main view with energy flows, PV, battery, grid, and house*
+
+---
 
 ## English
 
